@@ -5,7 +5,7 @@ const estoque=(()=>{
   const categorias=['Bioquímica','Hematologia','Imunologia','Parasitologia','Microbiologia','Uroanálise',
     'Kit Diagnóstico','Controle CQ','Calibrador','Geral']
   const temperaturas=['2-8°C','15-25°C (Ambiente)','-20°C','-80°C']
-  const titulos={criar:'Novo lote',editar:'Editar lote',entrada:'Entrada',saida:'Saída',
+  const titulos={importar:'Importação do LabBio',criar:'Novo lote',editar:'Editar lote',entrada:'Entrada',saida:'Saída',
     abrir:'Abrir unidade',fechar:'Voltar ao estoque',consumo:'Final de uso',ajuste:'Ajustar saldos',
     estornar:'Estornar movimento',encerrar:'Arquivar',reabrir:'Reativar',historico:'Histórico',detalhes:'Detalhes do lote'}
   const motivos={CONTAGEM_FISICA:'Contagem física',QUEBRA:'Quebra',CONTAMINACAO:'Contaminação',
@@ -34,6 +34,9 @@ const estoque=(()=>{
   }
 
   function loading() {
+    elNative('stockReview').hidden=true
+    elNative('stockReview').replaceChildren()
+    elNative('stockReview').open=false
     elNative('stockCount').textContent=''
     elNative('stockCsv').disabled=true
     elNative('stockCsv').onclick=null
@@ -77,7 +80,22 @@ const estoque=(()=>{
   }
 
   function render(state) {
-    const {itens,hoje}=state
+    const {itens,hoje,pendenciasEstoque}=state
+    const review=elNative('stockReview')
+    if (pendenciasEstoque.length && review.hidden) {
+      const motivos={cadastro:'Conferir cadastro',datas:'Datas incompatíveis',situacao:'Situação incompatível',
+        saldo_divergente:'Saldo divergente',revisao_origem:'Revisão solicitada no LabBio',chave_repetida:'Lote repetido',
+        movimento_invalido:'Movimento inválido',saldo_invalido:'Saldo inválido',ordem_ambigua:'Ordem dos movimentos incerta'}
+      review.hidden=false
+      appendText(review,'summary','LabBio · Pendências de importação ('+pendenciasEstoque.length+')')
+      appendText(review,'p','Estes lotes aguardam conferência e estão fora dos saldos e do CSV.')
+      for (const p of pendenciasEstoque) {
+        const row=appendText(review,'div','')
+        row.className='lab-line'
+        appendText(row,'strong',[p.nome,p.codigo,p.fabricante].filter(Boolean).join(' · '))
+        appendText(row,'small',p.motivos.split(',').map(m=>motivos[m]||m).join(' · '))
+      }
+    }
     const match={
       active:e=>!e.encerrado,uso:e=>!e.encerrado && e.emUso>0,soon:e=>!e.encerrado && perto(e,hoje),
       late:e=>!e.encerrado && e.prazo<hoje,zero:e=>!e.encerrado && vazio(e),
@@ -300,11 +318,16 @@ const estoque=(()=>{
         const title=titulos[event.acao]||event.acao
         appendText(entry,'strong',title+(event.quantidade?' · '+event.quantidade+' un.':'')+
           (event.estornoDe?' · revisão '+event.estornoDe:''))
-        appendText(entry,'small','Revisão '+event.revisao+' · '+event.autor+' · '+new Date(event.instante).toLocaleString('pt-BR'))
+        const origem=event.revisao==null?'LabBio':'Revisão '+event.revisao
+        appendText(entry,'small',origem+' · '+(event.autor||'Autoria não informada')+' · '+new Date(event.instante).toLocaleString('pt-BR'))
+        if (event.revisao==null) {
+          appendText(entry,'small','Antes do movimento · Em estoque '+event.antesFechadas+' · Em uso '+(event.antesAbertas??'não informado'))
+          if (!event.data) appendText(entry,'small','Data do movimento não informada')
+        }
         if (event.data) appendText(entry,'small','Data do movimento '+dataBR(event.data))
         if (event.saldo!=null) appendText(entry,'small','Em estoque '+event.saldo+' · Em uso '+event.emUso)
         if (event.acao==='editar') appendText(entry,'small',[event.nome,event.codigo,event.fabricante,dataBR(event.prazo)].filter(Boolean).join(' · '))
-        if (event.motivo) appendText(entry,'small',motivos[event.motivo])
+        if (event.motivo) appendText(entry,'small',motivos[event.motivo]||event.motivo)
         if (event.nota) appendText(entry,'p',event.nota)
         if (!item.encerrado && event.estornavel) {
           button(entry,'Estornar movimento',()=>open(state,'estornar',item,event),'lab-link')

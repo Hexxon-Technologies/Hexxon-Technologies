@@ -19,10 +19,11 @@ class RotinasLabs {
     record Item(UUID id,String nome,String codigo,LocalDate prazo,int saldo,boolean encerrado,long revisao,
                 int emUso,String fabricante,String categoria,String temperatura,String localizacao,
                 String fornecedor,LocalDate recebimento,LocalDate abertura) {}
-    record Movimento(long revisao,String acao,int quantidade,LocalDate prazo,String nota,String autor,OffsetDateTime instante,
+    record Movimento(Long revisao,String acao,int quantidade,LocalDate prazo,String nota,String autor,OffsetDateTime instante,
                      LocalDate data,Integer saldo,Integer emUso,Long estornoDe,boolean estornavel,
-                     String nome,String codigo,String fabricante,LocalDate abertura,String motivo) {}
-    record Lista(List<Unidade> unidades, UUID unidade, LocalDate hoje, List<Item> itens, List<String> acoesCQ) {}
+                     String nome,String codigo,String fabricante,LocalDate abertura,String motivo,Integer antesFechadas,Integer antesAbertas) {}
+    record Pendencia(String nome,String codigo,String fabricante,String motivos) {}
+    record Lista(List<Unidade> unidades, UUID unidade, LocalDate hoje, List<Item> itens, List<String> acoesCQ,List<Pendencia> pendenciasEstoque) {}
     record Pedido(UUID envio,UUID unidade,UUID id,Long revisao,String acao,String nome,String codigo,
                   LocalDate prazo,Integer quantidade,String nota,Integer emUso,String fabricante,String categoria,
                   String temperatura,String localizacao,String fornecedor,LocalDate recebimento,LocalDate abertura,
@@ -105,7 +106,11 @@ class RotinasLabs {
         validarUnidade(permitidas,unidade);
         var itens=db.sql(ITENS+" ORDER BY encerrado,prazo,nome,id").params(c.organizacaoId(),unidade,rotina).query(Item.class).list();
         var acoes=area.permissoes().stream().filter(p->p.endsWith("_cq")).toList();
-        return new Lista(permitidas,unidade,LocalDate.now(),itens,acoes);
+        List<Pendencia> pendencias=rotina.equals("reagentes") ? db.sql("""
+            SELECT nome,codigo,fabricante,motivos FROM labs.pendencias_estoque
+            WHERE organizacao_id=? AND unidade_id=? ORDER BY nome,codigo
+            """).params(c.organizacaoId(),unidade).query(Pendencia.class).list() : List.of();
+        return new Lista(permitidas,unidade,LocalDate.now(),itens,acoes,pendencias);
     }
 
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
@@ -118,11 +123,18 @@ class RotinasLabs {
                    m.data,m.saldo,m.em_uso,m.estorno_de,
                    NOT r.encerrado AND m.revisao=coalesce(?::bigint,0) AS estornavel,
                    m.cadastro->>'nome' AS nome,m.cadastro->>'codigo' AS codigo,
-                   m.cadastro->>'fabricante' AS fabricante,m.abertura,m.motivo
+                   m.cadastro->>'fabricante' AS fabricante,m.abertura,m.motivo,
+                   NULL::int antes_fechadas,NULL::int antes_abertas
             FROM labs.movimento m JOIN labs.registro r ON r.id=m.registro_id
             JOIN admin.vinculo v ON v.id=m.vinculo_id JOIN admin.pessoa p ON p.id=v.pessoa_id
-            WHERE r.organizacao_id=? AND r.unidade_id=? AND r.rotina=? AND r.id=? ORDER BY m.revisao DESC
-            """).params(alvo,c.organizacaoId(),unidade,rotina,id).query(Movimento.class).list();
+            WHERE r.organizacao_id=? AND r.unidade_id=? AND r.rotina=? AND r.id=?
+            UNION ALL
+            SELECT NULL::bigint,acao,quantidade,NULL::date,nota,autor,instante,data,NULL::int,NULL::int,
+                   NULL::bigint,false,NULL::text,NULL::text,NULL::text,NULL::date,motivo,antes_fechadas,antes_abertas
+            FROM labs.historico_estoque
+            WHERE organizacao_id=? AND unidade_id=? AND registro_id=? AND ?='reagentes'
+            ORDER BY revisao DESC NULLS LAST,instante DESC
+            """).params(alvo,c.organizacaoId(),unidade,rotina,id,c.organizacaoId(),unidade,id,rotina).query(Movimento.class).list();
     }
 
     static String texto(String valor,int limite) {

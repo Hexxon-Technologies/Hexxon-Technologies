@@ -40,3 +40,4 @@ GRANT SELECT, INSERT ON labs.cq_evento TO hx_cadastro;
 GRANT SELECT, INSERT ON labs.cq_exame TO hx_cadastro;
 GRANT UPDATE (ativo,revisao,vinculo_id,atualizado_em) ON labs.cq_exame TO hx_cadastro;
 GRANT SELECT, INSERT ON labs.cq_importacao TO hx_cadastro;
+GRANT SELECT ON labs.historico_estoque, labs.pendencias_estoque TO hx_cadastro;
