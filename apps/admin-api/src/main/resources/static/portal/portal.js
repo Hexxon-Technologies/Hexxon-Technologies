@@ -116,6 +116,7 @@ function brand(c) {
 
 function resetArea() {
   temperatura.reset()
+  relatorios.reset()
   areaRevision++
   display('home')
   brand(null)
@@ -208,7 +209,7 @@ async function navigate(page,view='inicio',options) {
     const entry = data.entrada || data
     const links = entry.integracoes
     showList('modules', entry.modulos)
-    if ((nativeViews[view] && !entry.modulos.includes(nativeViews[view].module)) || (view==='temperatura' && !entry.temperaturas) || (view==='cobas' && !links.cobas)) {
+    if ((nativeViews[view] && !entry.modulos.includes(nativeViews[view].module)) || (view==='temperatura' && !entry.temperaturas) || (view==='relatorios' && !entry.temperaturas && !Object.values(nativeViews).some(s=>entry.modulos.includes(s.module))) || (view==='cobas' && !links.cobas)) {
       routeTo(productRoutes.inicio,true)
       return navigate('product')
     }

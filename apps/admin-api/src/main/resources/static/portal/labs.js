@@ -1,7 +1,7 @@
 'use strict'
 
 // Cada rota volta a consultar as permissões do vínculo antes de abrir uma rotina.
-const labsViews = {qualidade:'Controle de qualidade',reagentes:'Reagentes',equipamentos:'Equipamentos',inicio:'Visão geral', temperatura:'Temperatura', cobas:'COBAS MIRA', modulos:'Meus acessos'}
+const labsViews = {qualidade:'Controle de qualidade',reagentes:'Reagentes',equipamentos:'Equipamentos',inicio:'Visão geral', temperatura:'Temperatura', relatorios:'Relatórios', cobas:'COBAS MIRA', modulos:'Meus acessos'}
 const labButtons = document.querySelectorAll('#labsNav [data-view]')
 
 function labsShell(active) {
@@ -27,11 +27,12 @@ function labsShell(active) {
 function clearDashboard() {
   resetNative()
   temperatura.reset()
+  relatorios.reset()
   for (const id of ['metricsLabs','workQueue','activity','dashboardStatus']) byId(id).replaceChildren()
   byId('emptyLabs').hidden=true
 }
 
-const productRoutes={qualidade:'/labs/qualidade',reagentes:'/labs/reagentes',equipamentos:'/labs/equipamentos',inicio:'/labs/', temperatura:'/labs/temperatura', cobas:'/labs/cobas', modulos:'/labs/acessos'}
+const productRoutes={qualidade:'/labs/qualidade',reagentes:'/labs/reagentes',equipamentos:'/labs/equipamentos',inicio:'/labs/', temperatura:'/labs/temperatura', relatorios:'/labs/relatorios', cobas:'/labs/cobas', modulos:'/labs/acessos'}
 function labRoute() {
   if (location.pathname==='/labs') return 'inicio'
   const route=Object.keys(productRoutes).find(key=>productRoutes[key]===location.pathname)
@@ -48,8 +49,9 @@ function showLabView(entry,view,summary,options) {
   const links=entry.integracoes
   const enabled={inicio:true,temperatura:entry.temperaturas,cobas:links.cobas,modulos:true}
   for (const [name,spec] of Object.entries(nativeViews)) enabled[name]=entry.modulos.includes(spec.module)
-  display('product')
   const hasNative=Object.keys(nativeViews).some(k=>enabled[k])
+  enabled.relatorios=hasNative || entry.temperaturas
+  display('product')
   byId('operationsLabel').hidden=!entry.temperaturas && !links.cobas && !hasNative
   for (const button of labButtons) {
     button.hidden=!enabled[button.dataset.view]
@@ -74,6 +76,9 @@ function showLabView(entry,view,summary,options) {
   }
   if (view==='temperatura') {
     temperatura.open(options?.pointId,options?.filter)
+  }
+  if (view==='relatorios') {
+    relatorios.open()
   }
   if (nativeViews[view]) openNative(view,options?.filter)
   if (view==='cobas') byId('showCobas').click()

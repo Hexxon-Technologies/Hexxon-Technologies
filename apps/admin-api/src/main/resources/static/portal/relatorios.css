@@ -1,0 +1,74 @@
+/* Central de Relatórios V2 · consome tokens e componentes do Design System Hexxon. */
+#repWork .rep-tabs {
+  display:flex;gap:6px;flex-wrap:wrap;margin-top:16px;
+  border-bottom:1px solid var(--hx-line);padding-bottom:12px
+}
+#repWork .rep-tabs button {background:none;border:0;min-height:38px;padding:8px 14px}
+#repWork .rep-tabs button[aria-pressed=true] {
+  background:var(--hx-soft);color:var(--hx-accent);font-weight:650
+}
+.rep-catalog {
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));
+  gap:var(--hx-md);margin-top:var(--hx-md)
+}
+.rep-card {
+  display:flex;flex-direction:column;justify-content:space-between;gap:var(--hx-sm);
+  padding:var(--hx-md);border:1px solid var(--hx-line);border-radius:var(--hx-panel-radius);
+  background:var(--hx-surface)
+}
+.rep-card h3 {margin:4px 0 0;font-size:17px}
+.rep-card p {margin:4px 0 0;font-size:14px;color:var(--hx-muted)}
+.rep-card .hx-group {margin-top:var(--hx-sm);justify-content:flex-start}
+#area .rep-card .hx-btn {width:auto}
+.rep-filters {
+  display:grid;grid-template-columns:minmax(0,1.4fr) repeat(2,minmax(0,1fr));
+  gap:var(--hx-md);margin-block:var(--hx-md)
+}
+.rep-row {
+  display:grid;grid-template-columns:minmax(0,1.35fr) minmax(130px,.65fr) auto;
+  align-items:center;gap:var(--hx-md);padding-block:var(--hx-md);
+  border-top:1px solid var(--hx-line)
+}
+.rep-row:last-child {padding-bottom:0}
+.rep-row strong {font-weight:600}
+.rep-row .hx-group {gap:var(--hx-unit);justify-content:flex-end}
+#area .rep-row .hx-btn {width:auto}
+.rep-hash {
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;
+  color:var(--hx-muted);word-break:break-all
+}
+.rep-verify-grid {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--hx-sm);
+  align-items:end;margin-top:var(--hx-md)
+}
+#repDialog.hx-drawer {
+  width:min(510px,100%);max-width:100%;height:100dvh;max-height:100dvh;
+  padding:0 var(--hx-panel-space);overflow:auto;background:var(--hx-surface)
+}
+#repDialog #repForm {padding-bottom:16px}
+#repDialog #repForm>.split {
+  background:var(--hx-surface);position:sticky;top:0;z-index:1;
+  padding:16px 0;border-bottom:1px solid var(--hx-line)
+}
+#repDialog #repForm>.hx-actions {
+  position:sticky;bottom:0;background:var(--hx-surface);
+  border-top:1px solid var(--hx-line);padding:14px 0;margin-top:var(--hx-md)
+}
+#repForm>.hx-actions:has(#repCommit[hidden]) {display:none}
+#repFields .rep-pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--hx-md)}
+#repFields .hx-field {margin-top:var(--hx-sm)}
+#repFields .rep-detail-actions {margin-block:14px}
+#repFields article {margin-top:12px;border-top:1px solid var(--hx-line);padding-top:10px}
+#repVerifyResult {margin-top:16px}
+#repVerifyResult dl {margin-top:12px}
+#workspace #repError:not(:empty) {color:var(--hx-danger);padding-block:var(--hx-sm)}
+#workspace #repNotice:not(:empty) {color:var(--hx-accent);font-weight:550;margin-top:10px}
+@media (max-width:980px) {
+  .rep-row {grid-template-columns:minmax(0,1fr) auto}
+  .rep-row .hx-group {grid-column:1/-1;justify-content:flex-start}
+}
+@media (max-width:670px) {
+  .rep-filters,.rep-verify-grid,#repFields .rep-pair {grid-template-columns:minmax(0,1fr)}
+  .rep-row {grid-template-columns:minmax(0,1fr)}
+  #repDialog .hx-actions .hx-btn {flex:1 1 0;padding-inline:8px}
+}

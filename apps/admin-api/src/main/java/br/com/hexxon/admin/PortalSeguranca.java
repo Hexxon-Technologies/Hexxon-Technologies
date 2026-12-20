@@ -39,13 +39,14 @@ class PortalSeguranca {
                 "default-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")))
             .authorizeHttpRequests(a -> a
                 .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
-                .requestMatchers(HttpMethod.GET,"/labs","/labs/","/labs/temperatura","/labs/cobas","/labs/acessos","/labs/qualidade","/labs/reagentes","/labs/equipamentos","/portal","/portal/","/portal/index.html",
-                    "/portal/labs.js","/portal/rotinas.js","/portal/estoque.js","/portal/manutencao.js","/portal/manutencao.css","/portal/temperatura.js","/portal/temperatura.css","/portal/qualidade.js","/portal/portal.js","/portal/portal.css","/portal/biodiagnostico.svg","/portal/api/sessao").permitAll()
+                .requestMatchers(HttpMethod.GET,"/labs","/labs/","/labs/temperatura","/labs/cobas","/labs/acessos","/labs/qualidade","/labs/reagentes","/labs/equipamentos","/labs/relatorios","/portal","/portal/","/portal/index.html",
+                    "/portal/labs.js","/portal/rotinas.js","/portal/estoque.js","/portal/manutencao.js","/portal/manutencao.css","/portal/temperatura.js","/portal/temperatura.css","/portal/relatorios.js","/portal/relatorios.css","/portal/qualidade.js","/portal/portal.js","/portal/portal.css","/portal/biodiagnostico.svg","/portal/api/sessao").permitAll()
                 .requestMatchers(HttpMethod.POST,"/portal/api/aceitar").permitAll()
                 .requestMatchers(HttpMethod.GET,"/portal/api/contextos/**","/portal/api/contextos").hasAuthority("CLIENTE")
                 .requestMatchers(HttpMethod.POST,"/portal/api/contextos/*/produtos/labs/rotinas/*",
                     "/portal/api/contextos/*/produtos/labs/rotinas/reagentes/conciliar",
                     "/portal/api/contextos/*/produtos/labs/temperatura/*",
+                    "/portal/api/contextos/*/produtos/labs/relatorios/*",
                     "/portal/api/contextos/*/produtos/labs/cq/*","/portal/api/contextos/*/produtos/labs/pontos",
                     "/portal/api/contextos/*/produtos/labs/temperaturas").hasAuthority("CLIENTE")
                 .anyRequest().denyAll())

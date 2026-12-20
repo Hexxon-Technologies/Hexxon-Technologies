@@ -9,10 +9,12 @@
   <link rel="stylesheet" href="/portal/portal.css">
   <link rel="stylesheet" href="/portal/manutencao.css">
   <link rel="stylesheet" href="/portal/temperatura.css">
+  <link rel="stylesheet" href="/portal/relatorios.css">
   <script defer src="/portal/qualidade.js"></script>
   <script defer src="/portal/estoque.js"></script>
   <script defer src="/portal/manutencao.js"></script>
   <script defer src="/portal/temperatura.js"></script>
+  <script defer src="/portal/relatorios.js"></script>
   <script defer src="/portal/rotinas.js"></script>
   <script defer src="/portal/labs.js"></script>
   <script defer src="/portal/portal.js"></script>
@@ -62,6 +64,7 @@
           <button data-view="reagentes" hidden><svg viewBox="0 0 24 24"><path d="m3 7 9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10"/></svg>Reagentes</button>
           <button data-view="temperatura"><svg viewBox="0 0 24 24"><path d="M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0M12 9v9M18 5h3m-3 4h2"/></svg>Temperatura</button>
           <button data-view="equipamentos" hidden><svg viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8M12 17v4M6 11h3l2-4 3 7 2-3h2"/></svg>Equipamentos</button>
+          <button data-view="relatorios" hidden><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5"/></svg>Relatórios</button>
           <button data-view="cobas"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 14h16M8 8h8M8 17h2"/></svg>COBAS MIRA</button>
           <small>Organização</small>
           <button data-view="modulos"><svg viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>Meus acessos</button>
@@ -265,6 +268,71 @@
                   <div class="hx-actions">
                     <button id="tempCancel" class="hx-btn" type="button">Cancelar</button>
                     <button class="hx-btn primary" id="tempCommit">Salvar</button>
+                  </div>
+                </form>
+              </dialog>
+            </section>
+            <section id="repWork" hidden>
+              <div class="split native-tools">
+                <label>Unidade<select id="repUnit"></select></label>
+                <div class="lab-actions"><button id="repReload" type="button">Atualizar</button></div>
+              </div>
+              <p id="repNotice" role="status"></p>
+              <nav id="repTabs" class="rep-tabs" aria-label="Central de relatórios">
+                <button type="button" data-rep-tab="catalogo" aria-pressed="true">Catálogo de modelos</button>
+                <button type="button" data-rep-tab="acervo" aria-pressed="false">Acervo e assinaturas</button>
+                <button type="button" data-rep-tab="verificar" aria-pressed="false">Verificar integridade</button>
+              </nav>
+              <div id="repCatalogPanel">
+                <div id="repCatalog" class="rep-catalog"></div>
+              </div>
+              <div id="repArchivePanel" hidden>
+                <section class="hx-panel">
+                  <div class="split">
+                    <h2>Relatórios arquivados</h2>
+                    <small id="repCount" role="status"></small>
+                  </div>
+                  <div class="rep-filters">
+                    <label>Buscar<input id="repSearch" type="search" maxlength="100" placeholder="Título, responsável, etiqueta ou SHA-256"></label>
+                    <label>Situação<select id="repFilterState">
+                      <option value="">Todas</option>
+                      <option value="Pendente">Pendentes</option>
+                      <option value="Assinado">Assinados</option>
+                      <option value="Cancelado">Cancelados</option>
+                    </select></label>
+                    <label>Etiqueta<select id="repFilterTag">
+                      <option value="">Todas</option>
+                      <option value="Mensal">Mensal</option>
+                      <option value="Auditoria">Auditoria</option>
+                      <option value="Revisão interna">Revisão interna</option>
+                      <option value="Rascunho">Rascunho</option>
+                      <option value="Sem etiqueta">Sem etiqueta</option>
+                    </select></label>
+                  </div>
+                  <div id="repList"></div>
+                </section>
+              </div>
+              <div id="repVerifyPanel" hidden>
+                <section class="hx-panel">
+                  <h2>Conferir autenticidade por SHA-256</h2>
+                  <p>Selecione o PDF baixado ou cole o código SHA-256 para conferir se o documento é autêntico e qual sua situação atual.</p>
+                  <label class="hx-field">Selecionar arquivo PDF para calcular SHA-256 localmente<input id="repVerifyFile" type="file" accept=".pdf,application/pdf"></label>
+                  <div class="rep-verify-grid">
+                    <label class="hx-field">Código SHA-256<input id="repVerifyHash" type="text" maxlength="64" placeholder="64 caracteres hexadecimais"></label>
+                    <button id="repVerifyBtn" type="button" class="hx-btn primary">Verificar</button>
+                  </div>
+                  <div id="repVerifyResult"></div>
+                </section>
+              </div>
+              <dialog id="repDialog" class="hx-dialog hx-drawer" aria-labelledby="repHeading">
+                <form id="repForm">
+                  <div class="split"><h2 id="repHeading"></h2><button type="button" id="repClose">Fechar</button></div>
+                  <p id="repContext"></p>
+                  <div id="repFields"></div>
+                  <p role="alert" id="repError"></p>
+                  <div class="hx-actions">
+                    <button id="repCancel" class="hx-btn" type="button">Cancelar</button>
+                    <button class="hx-btn primary" id="repCommit">Confirmar</button>
                   </div>
                 </form>
               </dialog>
