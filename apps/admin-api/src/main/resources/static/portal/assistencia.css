@@ -24,3 +24,32 @@
   #tempFields .ia-visor .hx-btn {width:100%}
 }
 @media print {.ia-serie {display:none!important}}
+
+.ia-filtros {align-items:end;margin-block:var(--hx-md)}
+.ia-filtros label {flex:1 1 160px;max-width:100%}
+.ia-deriva .ia-filtros label {max-width:min(240px,100%)}
+.ia-metodo summary {cursor:pointer;color:var(--hx-accent);font-weight:560}
+.ia-metodo p,.ia-item p {font-size:14px}
+.ia-item,.ia-previa:not(:empty) {display:grid;justify-items:start;gap:var(--hx-sm);overflow-wrap:anywhere;min-width:0;
+  padding-block:var(--hx-md);border-top:1px solid var(--hx-line);margin-top:var(--hx-md)}
+.ia-item>* {min-width:0;max-width:100%}
+.ia-item .hx-tag,.ia-achado .hx-tag {white-space:nowrap}
+#workspace .ia-item :is(small,p),#workspace .ia-previa small {margin:0}
+.ia-item>button {font-size:14px}
+.ia-achados {max-height:180px;overflow:auto;width:100%}
+.ia-achado {display:flex;align-items:baseline;gap:var(--hx-sm);padding-block:var(--hx-sm);font-size:14px}
+.ia-previa>strong {color:var(--hx-accent)}
+@media(max-width:560px) {
+  .ia-achado {flex-direction:column}
+  .ia-filtros>* {width:100%}
+}
+
+.ia-contagens {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--hx-md);margin-block:var(--hx-md);
+  background:var(--hx-soft);padding:var(--hx-md);border-radius:var(--hx-radius)}
+.ia-contagens strong {color:var(--hx-accent);font-size:22px}
+#workspace .ia-contagens small {display:block;margin:0}
+@media(max-width:560px) {
+  .ia-contagens {grid-template-columns:minmax(0,1fr);gap:var(--hx-sm)}
+  .ia-contagens>div {display:flex;gap:var(--hx-sm);align-items:center}
+  .ia-contagens strong {font-size:16px}
+}

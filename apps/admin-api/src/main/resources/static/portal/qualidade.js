@@ -42,8 +42,16 @@ function resetCQ() {
   cq('Exams').hidden=false
   byId('documentsWork').hidden=byId('newNative').hidden=false
 }
-function openCQ(state) {
+function openCQ(state,destino) {
   cqState={state,refs:[],series:null,ref:null}
+  if (destino?.referencia) {
+    cq('Area').value=destino.area
+    cq('Sed').hidden=destino.area!=='uroanalise'
+    cq('Bio').hidden=destino.area!=='hematologia'
+    cq('Exams').hidden=destino.area!=='bioquimica'
+    cqState.selected=destino.referencia
+    cq('From').value=cq('To').value=destino.data
+  }
   cq('Tabs').hidden=false
   cqSwitch(cqTab)
 }
@@ -92,11 +100,16 @@ async function cqLoad(selected,message='') {
   cq('Content').textContent='Carregando…'
   cq('Summary').replaceChildren()
   cq('Ref').replaceChildren()
-  cq('Ref').parentElement.hidden=['referencias','area','bio','sed','pdf','exames','importacoes'].includes(cqTab)
-  cq('Period').hidden=['referencias','pdf','exames','importacoes'].includes(cqTab)
+  cq('Ref').parentElement.hidden=['referencias','area','bio','sed','pdf','exames','importacoes','deriva'].includes(cqTab)
+  cq('Period').hidden=['referencias','pdf','exames','importacoes','deriva'].includes(cqTab)
   cq('Pncq').hidden=cq('Set').hidden=cq('Group').hidden=cq('Print').hidden=cq('Create').hidden=cq('Export').hidden=cq('Import').hidden=true
   cqNotice(message)
   try {
+    if (cqTab==='deriva') {
+      current.ref=current.series=null
+      triagem.deriva(cq('Content'),current,area)
+      return
+    }
     const [refs,exams]=await Promise.all([
       ['bio','sed','pdf'].includes(cqTab)?[]:api(cqPath('referencias')),
       area==='bioquimica' && !['area','pdf','importacoes'].includes(cqTab)?api(cqPath('exames')):[]
@@ -832,10 +845,14 @@ function cqEdit(kind,row) {
     cqButton(fields,'Baixar modelo',()=>cqDownload([['data','rodada','resultado','nota']],'modelo-cq.csv'))
     const input=cqField(fields,'arquivo','Arquivo CSV','file')
     input.accept='.csv,text/csv'
+    const check=cqAdd(fields,'div','','ia-previa')
+    check.setAttribute('role','status')
     const preview=cqAdd(fields,'div','','cq-preview')
     let seq=0
     input.onchange=async()=>{
       const index=++seq
+      imported=[]
+      check.replaceChildren()
       preview.replaceChildren()
       submit.disabled=true
       cq('Error').textContent=''
@@ -848,7 +865,20 @@ function cqEdit(kind,row) {
         imported=cqParse(text,ref)
         cqAdd(preview,'strong',imported.length+' registros para conferir')
         for (const l of imported) cqAdd(preview,'p',localDate(l.data)+' · '+l.rodada+' · '+(l.observado || cqNumber(l.valor))+' · '+l.nota)
-        submit.disabled=false
+        check.textContent='Conferindo o lote com a referência…'
+        const active=()=>index===seq && check.isConnected && current===cqState && cq('Dialog').open
+        try {
+          const result=await api(labsPath()+'assistente/validar-lote',{unidade:state.unidade,referencia:ref.id,linhas:imported})
+          if (!active()) return
+          triagem.previa(check,result)
+          submit.disabled=result.erros>0
+        } catch (err) {
+          if (!active()) return
+          if (!err.status || err.status>=500) {
+            check.textContent='Conferência indisponível. Revise o CSV manualmente antes de confirmar.'
+            submit.disabled=false
+          } else check.textContent=err.message
+        }
       } catch (err) { if (preview.isConnected && index===seq) cq('Error').textContent=err.message }
     }
   } else {
@@ -935,19 +965,21 @@ function cqParse(text,ref) {
   const lines=text.replace(/^\uFEFF/,'').trim().split(/\r?\n/)
   if (lines.shift().trim().toLowerCase()!=='data;rodada;resultado;nota' || !lines.length || lines.length>500)
     throw Error('Confira o cabeçalho do modelo e a quantidade de registros.')
-  const seen=new Set()
-  return lines.map((line,i)=>{
+  const seen=new Set(),issues=[]
+  const rows=lines.map((line,i)=>{
     const parts=line.split(';').map(x=>x.trim())
-    const [data,rodada,value,nota]=parts
+    const [data,rodada,value='',nota]=parts
     const key=data+'|'+rodada?.toLowerCase()
     const date=new Date(data+'T00:00:00Z')
     if (parts.length!==4 || !rodada || !value || !Number.isFinite(date.getTime()) ||
-        date.toISOString().slice(0,10)!==data || seen.has(key)) throw Error('Linha inválida ou duplicada · '+(i+2))
+        date.toISOString().slice(0,10)!==data || seen.has(key)) issues.push('Linha '+(i+2)+(seen.has(key)?' · rodada repetida.':' · confira data, rodada e campos.'))
     seen.add(key)
     if (ref.modo==='texto') return {data,rodada,observado:value,nota}
-    if (!/^-?\d+([.,]\d{1,8})?$/.test(value)) throw Error('Número inválido na linha '+(i+2))
+    if (!/^-?\d+([.,]\d{1,8})?$/.test(value)) issues.push('Linha '+(i+2)+' · número inválido.')
     return {data,rodada,valor:Number(value.replace(',','.')),nota}
   })
+  if (issues.length) throw Error(issues.slice(0,10).join(' ')+(issues.length>10?' Mais '+(issues.length-10)+' problemas.':''))
+  return rows
 }
 function cqDownload(rows,name) {
   const csv=rows.map(row=>row.map(value=>{

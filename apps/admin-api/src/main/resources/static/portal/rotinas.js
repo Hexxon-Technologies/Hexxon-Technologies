@@ -21,7 +21,7 @@ function resetNative() {
   elNative('nativeSearch').value=''
 }
 
-function openNative(view,filter) {
+function openNative(view,filter,destino) {
   const spec=nativeViews[view]
   resetCQ()
   elNative('nativeWork').hidden=false
@@ -33,7 +33,8 @@ function openNative(view,filter) {
   if (view==='reagentes') estoque.start()
   if (view==='equipamentos') manutencao.start()
   if (filter && filter!=='review') elNative('nativeFilter').value=filter
-  loadNative(view,undefined,'',filter==='review')
+  if (destino?.codigo) elNative('nativeSearch').value=destino.codigo
+  loadNative(view,destino?.unidade,'',filter==='review',destino)
 }
 
 function nativeFailure(error,host) {
@@ -41,7 +42,7 @@ function nativeFailure(error,host) {
   else host.textContent=error.message
 }
 
-async function loadNative(view,unit,notice='',review=false) {
+async function loadNative(view,unit,notice='',review=false,destino) {
   const state={view,spec:nativeViews[view],path:labsPath()+'rotinas/'+view}
   nativeSession=state
   suspendCQ()
@@ -65,7 +66,7 @@ async function loadNative(view,unit,notice='',review=false) {
       elNative('stockReview').open=true
       elNative('stockReview').querySelector('summary').focus()
     }
-    if (view==="qualidade") openCQ(state)
+    if (view==="qualidade") openCQ(state,destino)
     elNative('nativeNotice').textContent=notice
   } catch (error) {
     if (state===nativeSession) nativeFailure(error,elNative('nativeNotice'))

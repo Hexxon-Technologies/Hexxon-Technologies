@@ -95,7 +95,7 @@ function showLabView(entry,view,summary,options) {
   if (view==='modulos') {
     institucional.open()
   }
-  if (nativeViews[view]) openNative(view,options?.filter)
+  if (nativeViews[view]) openNative(view,options?.filter,options?.destino)
   if (view==='cobas') byId('showCobas').click()
   return view
 }
@@ -160,6 +160,7 @@ function renderDashboard({temperatura:t,cobas,falhaTemperatura,entrada,rotinas})
     if (rotinas.pendenciasCQ) alertas.push(['Pendências de CQ',rotinas.pendenciasCQ+' para conferir','pendencias'])
     if (rotinas.tempNaoConformesMes) alertas.push(['Temperatura fora da faixa (mês)',rotinas.tempNaoConformesMes+(rotinas.tempNaoConformesMes===1?' desvio':' desvios'),'temperatura','NAO_CONFORME'])
     if (rotinas.calibracoesVencendo) alertas.push(['Calibrações de termômetros (30 d)',rotinas.calibracoesVencendo+(rotinas.calibracoesVencendo===1?' ponto':' pontos'),'temperatura','expiring'])
+    triagem.prioridades(labPanel('workQueue','Prioridades da unidade'),entrada.modulos)
     if (alertas.length) {
       const box=labPanel('workQueue','Atenção operacional')
       for (const [titulo,detalhe,dest,filter] of alertas) {

@@ -248,7 +248,7 @@ class Qualidade {
                 bio?exame.id():null).query(UUID.class).single();
     }
 
-    private Referencia buscar(PortalCliente.Conta conta,UUID vinculo,UUID unidade,UUID id) {
+    Referencia buscar(PortalCliente.Conta conta,UUID vinculo,UUID unidade,UUID id) {
         return referencias(conta,vinculo,unidade).stream().filter(r->r.id().equals(id)).findFirst()
             .orElseThrow(()->new Falha(FORBIDDEN,"Referência indisponível nesta unidade."));
     }
@@ -256,7 +256,7 @@ class Qualidade {
         exigir(r.modo().equals("texto") ? valor==null && !texto(observado,80,true).isEmpty()
             : numero(valor) && (observado==null || observado.isBlank()),"O resultado não corresponde ao tipo da referência.");
     }
-    private static double z(Referencia r,BigDecimal valor) {
+    static double z(Referencia r,BigDecimal valor) {
         return (valor.doubleValue()-r.alvo().doubleValue())/r.dp().doubleValue();
     }
 
@@ -435,12 +435,18 @@ class Qualidade {
     }
 
     private UUID incluirLinha(UUID vinculo,Referencia r,Entrada l,UUID importacao,UUID reagente) {
-        exigir(l!=null && dataValida(l.data()) && !l.data().isBefore(r.inicio()) && !l.data().isAfter(r.fim())
-            && !l.data().isAfter(LocalDate.now()),"A data deve pertencer à vigência e não pode ser futura.");
-        validar(r,l.valor(),l.observado());
+        conferirLinha(r,l);
         var id=UUID.randomUUID();
         gravar(vinculo,r,id,null,l,"",null,null,new ContextoRodada(null,reagente,null,null,null,importacao));
         return id;
+    }
+
+    static void conferirLinha(Referencia r,Entrada l) {
+        exigir(l!=null && dataValida(l.data()) && !l.data().isBefore(r.inicio()) && !l.data().isAfter(r.fim())
+            && !l.data().isAfter(LocalDate.now()),"A data deve pertencer à vigência e não pode ser futura.");
+        validar(r,l.valor(),l.observado());
+        texto(l.rodada(),48,true);
+        texto(l.nota(),240,false);
     }
 
     private static final String LEITURAS="""
@@ -603,6 +609,28 @@ class Qualidade {
         historico.sort(Comparator.comparing((Resumo x)->x.atual().data()).reversed()
             .thenComparing(x->x.atual().rodada()).thenComparing(x->x.atual().grupo(),Comparator.nullsLast(Comparator.naturalOrder())));
         return historico;
+    }
+
+    // Preserva a ordem de inclusão e a reconstrução pré-V015. Só carrega séries com pontos na janela.
+    Map<Referencia,List<Resultado>> seriesZ(PortalCliente.Conta conta,UUID vinculo,UUID unidade,
+                                            String area,LocalDate inicio,LocalDate fim) {
+        var c=rotinas.qualidade(conta,vinculo,unidade);
+        var refs=referencias(conta,vinculo,unidade);
+        Map<UUID,List<Registro>> series=new HashMap<>();
+        db.sql(LEITURAS+"""
+            WHERE base.organizacao_id=? AND base.unidade_id=? AND base.modo='desvio'
+              AND (?::text IS NULL OR base.area=?)
+              AND EXISTS(SELECT FROM labs.cq_leitura x WHERE x.referencia=base.id AND x.data BETWEEN ? AND ?)
+              AND l.data<=?
+            ORDER BY l.data,l.instante,l.id,l.revisao
+            """).params(c.organizacaoId(),unidade,area,area,inicio,fim,fim).query(Registro.class).list()
+            .forEach(l->series.computeIfAbsent(l.referencia(),k->new ArrayList<>()).add(l));
+        Map<Referencia,List<Resultado>> saida=new LinkedHashMap<>();
+        for (var r:refs) if (series.containsKey(r.id())) {
+            var linhas=calcular(r,series.get(r.id()),inicio,fim).resultados();
+            if (!linhas.isEmpty()) saida.put(r,linhas);
+        }
+        return saida;
     }
 
     private static Serie calcular(Referencia r,List<Registro> registros,LocalDate inicio,LocalDate fim) {
