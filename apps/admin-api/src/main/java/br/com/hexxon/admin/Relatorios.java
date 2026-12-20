@@ -40,13 +40,15 @@ class Relatorios {
     private final RotinasLabs rotinas;
     private final JdbcClient db;
     private final PasswordEncoder encoder;
+    private final Institucional institucional;
     private final Map<UUID,Deque<Instant>> tentativas=new HashMap<>();
 
-    Relatorios(PortalCliente portal,RotinasLabs rotinas,JdbcClient db,PasswordEncoder encoder) {
+    Relatorios(PortalCliente portal,RotinasLabs rotinas,JdbcClient db,PasswordEncoder encoder,Institucional institucional) {
         this.portal=portal;
         this.rotinas=rotinas;
         this.db=db;
         this.encoder=encoder;
+        this.institucional=institucional;
     }
 
     record Modelo(String codigo,String titulo,String descricao,String categoria) {}
@@ -397,13 +399,18 @@ class Relatorios {
         Color bg=suave(marca);
         var out=new ByteArrayOutputStream();
         var doc=new Document(PageSize.A4.rotate(),28,28,32,38);
+        var instDados=institucional.carregar(c.organizacaoId(),false);
+        String linhaInst=institucional.linhaIdentificacao(c.organizacaoId());
+        String linhaCont=institucional.linhaContato(c.organizacaoId());
+        String rodapeInst=instDados.rodapeDocumentos();
         try {
             var writer=PdfWriter.getInstance(doc,out);
             String ref=previa?"PRÉVIA · NÃO ARQUIVADA":id.toString();
+            String rodapeTexto=(rodapeInst.isBlank()?c.empresa()+" · "+unidade+" · "+modelo.titulo():rodapeInst)+" · "+ref;
             writer.setPageEvent(new PdfPageEventHelper() {
                 @Override public void onEndPage(PdfWriter w,Document p) {
                     ColumnText.showTextAligned(w.getDirectContent(),Element.ALIGN_LEFT,
-                        new Phrase(c.empresa()+" · "+unidade+" · "+modelo.titulo()+" · "+ref,f(8,false,Color.GRAY)),
+                        new Phrase(rodapeTexto,f(8,false,Color.GRAY)),
                         p.left(),16,0);
                     ColumnText.showTextAligned(w.getDirectContent(),Element.ALIGN_RIGHT,
                         new Phrase("Página "+w.getPageNumber(),f(8,false,Color.GRAY)),p.right(),16,0);
@@ -411,6 +418,8 @@ class Relatorios {
             });
             doc.open();
             doc.add(new Paragraph(c.empresa()+" · "+unidade,f(10,true,marca)));
+            if (!linhaInst.isBlank()) doc.add(new Paragraph(linhaInst,f(8,false,new Color(60,68,60))));
+            if (!linhaCont.isBlank()) doc.add(new Paragraph(linhaCont,f(8,false,Color.GRAY)));
             var h1=new Paragraph(modelo.titulo(),f(18,true,marca));
             h1.setSpacingAfter(4);
             doc.add(h1);
@@ -435,7 +444,10 @@ class Relatorios {
                 sig.setWidthPercentage(100);
                 sig.setSpacingBefore(14);
                 sig.setKeepTogether(true);
-                for (String cargo:new String[]{"Responsável Técnico (CRF / CRBM / CRM)","Supervisão da Qualidade"}) {
+                String rtLabel=instDados.responsavelTecnico().isBlank()
+                    ? "Responsável Técnico (CRF / CRBM / CRM)"
+                    : instDados.responsavelTecnico()+(instDados.registroConselho().isBlank()?"":" · "+instDados.registroConselho());
+                for (String cargo:new String[]{rtLabel,"Supervisão da Qualidade"}) {
                     var cell=new PdfPCell();
                     cell.setBorder(Rectangle.NO_BORDER);
                     cell.addElement(new Paragraph("____________________________________________",f(8,false,Color.DARK_GRAY)));

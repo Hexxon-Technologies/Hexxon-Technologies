@@ -117,6 +117,7 @@ function brand(c) {
 function resetArea() {
   temperatura.reset()
   relatorios.reset()
+  institucional.reset()
   areaRevision++
   display('home')
   brand(null)

@@ -48,10 +48,12 @@ class Temperatura {
 
     private final RotinasLabs rotinas;
     private final JdbcClient db;
+    private final Institucional institucional;
 
-    Temperatura(RotinasLabs rotinas,JdbcClient db) {
+    Temperatura(RotinasLabs rotinas,JdbcClient db,Institucional institucional) {
         this.rotinas=rotinas;
         this.db=db;
+        this.institucional=institucional;
     }
 
     record Ponto(UUID id,String codigo,String nome,String categoria,String area,
@@ -710,8 +712,8 @@ class Temperatura {
         return n==null ? "—" : n.setScale(1,RoundingMode.HALF_UP).toPlainString().replace('.',',')+sufixo;
     }
 
-    private static byte[] gerarPdf(PortalCliente.Contexto c,String unidade,Ponto filtroPonto,
-                                   String periodo,List<Medicao> registros) {
+    private byte[] gerarPdf(PortalCliente.Contexto c,String unidade,Ponto filtroPonto,
+                            String periodo,List<Medicao> registros) {
         Color marca=corMarca(c.cor());
         Color alerta=new Color(163,43,40);
         Color alertaFundo=new Color(255,237,235);
@@ -719,6 +721,10 @@ class Temperatura {
         Color neutroFundo=new Color(245,246,241);
         Color borda=new Color(220,224,214);
 
+        String linhaInst=institucional.linhaIdentificacao(c.organizacaoId());
+        String linhaCont=institucional.linhaContato(c.organizacaoId());
+        String rodapeInst=institucional.rodape(c.organizacaoId());
+        String rodapeBase=rodapeInst.isBlank()?c.empresa()+" · "+unidade+" · Controle Térmico":rodapeInst;
         var out=new ByteArrayOutputStream();
         var doc=new Document(PageSize.A4.rotate(),28,28,28,36);
         try {
@@ -726,7 +732,7 @@ class Temperatura {
             writer.setPageEvent(new PdfPageEventHelper() {
                 @Override public void onEndPage(PdfWriter w,Document p) {
                     ColumnText.showTextAligned(w.getDirectContent(),Element.ALIGN_LEFT,
-                        new Phrase(c.empresa()+" · "+unidade+" · Controle Térmico · Página "+w.getPageNumber(),
+                        new Phrase(rodapeBase+" · Página "+w.getPageNumber(),
                             FontFactory.getFont(FontFactory.HELVETICA,8,Font.NORMAL,Color.GRAY)),
                         p.left(),16,0);
                 }
@@ -742,6 +748,8 @@ class Temperatura {
             Font fAlerta=FontFactory.getFont(FontFactory.HELVETICA,8,Font.BOLD,alerta);
 
             doc.add(new Paragraph(c.empresa()+" · "+unidade,fSub));
+            if (!linhaInst.isBlank()) doc.add(new Paragraph(linhaInst,FontFactory.getFont(FontFactory.HELVETICA,8,Font.NORMAL,new Color(60,68,60))));
+            if (!linhaCont.isBlank()) doc.add(new Paragraph(linhaCont,FontFactory.getFont(FontFactory.HELVETICA,8,Font.NORMAL,Color.GRAY)));
             var h1=new Paragraph("Folha de Controle de Temperatura e Termohigrometria · "+periodo,fTitulo);
             h1.setSpacingAfter(8);
             doc.add(h1);

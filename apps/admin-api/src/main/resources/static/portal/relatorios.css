@@ -67,8 +67,18 @@
   .rep-row {grid-template-columns:minmax(0,1fr) auto}
   .rep-row .hx-group {grid-column:1/-1;justify-content:flex-start}
 }
+/* Dados institucionais (ACC-03) no Hexxon Labs */
+.inst-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--hx-md);margin-top:var(--hx-sm)}
+.inst-dests {margin-top:var(--hx-lg);padding-top:var(--hx-md);border-top:1px solid var(--hx-line)}
+.inst-dests h3 {margin:0 0 var(--hx-sm);font-size:15px}
+.inst-dest-row {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--hx-sm);padding-block:8px;border-top:1px solid var(--hx-line)}
+.inst-dest-row strong {display:block;font-weight:600}
+.inst-add-dest {display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:var(--hx-sm);align-items:end;margin-top:var(--hx-md)}
+.inst-actions {margin-top:var(--hx-md);justify-content:flex-end}
+#instNotice:not(:empty) {color:var(--hx-accent);font-weight:550;margin-top:8px}
+#instError:not(:empty) {color:var(--hx-danger);margin-top:8px}
 @media (max-width:670px) {
-  .rep-filters,.rep-verify-grid,#repFields .rep-pair {grid-template-columns:minmax(0,1fr)}
-  .rep-row {grid-template-columns:minmax(0,1fr)}
+  .rep-filters,.rep-verify-grid,#repFields .rep-pair,.inst-grid,.inst-add-dest {grid-template-columns:minmax(0,1fr)}
+  .rep-row,.inst-dest-row {grid-template-columns:minmax(0,1fr)}
   #repDialog .hx-actions .hx-btn {flex:1 1 0;padding-inline:8px}
 }

@@ -218,6 +218,115 @@ function renderOrgCadastro(panel) {
       observacoes: obs.value.trim()
     }, 'Cadastro atualizado.')
   }
+
+  // ACC-03: Dados institucionais e destinatários de relatórios (Hexxon App Admin)
+  const instCard = text(panel, 'section', '', 'org-card')
+  text(instCard, 'h2', 'Dados institucionais e relatórios PDF')
+  text(instCard, 'p', 'Carregando dados institucionais da organização…')
+  const reqId = orgRequest
+  api(`empresas/${o.id}/institucional`).then(inst => {
+    if (reqId !== orgRequest || !instCard.isConnected) return
+    renderOrgInstitucional(instCard, o.id, inst, editable)
+  }).catch(err => {
+    if (reqId !== orgRequest || !instCard.isConnected) return
+    instCard.replaceChildren()
+    text(instCard, 'h2', 'Dados institucionais e relatórios PDF')
+    text(instCard, 'p', err?.message || 'Não foi possível carregar os dados institucionais.')
+  })
+}
+
+function renderOrgInstitucional(host, orgId, inst, editable) {
+  const dests = (inst.destinatarios || []).map(x => ({ ...x }))
+  host.replaceChildren()
+  const form = text(host, 'form', '')
+  text(form, 'h2', 'Dados institucionais e relatórios PDF')
+  text(form, 'p', 'CNES, CNPJ, Responsável Técnico e rodapé aplicados automaticamente aos relatórios PDF da organização.')
+  const p1 = text(form, 'div', '', 'pair')
+  const razao = orgField(p1, 'Razão social', 'input', { value: inst.razaoSocial || '', maxLength: 200, disabled: !editable })
+  const cnpj = orgField(p1, 'CNPJ', 'input', { value: inst.cnpj || '', maxLength: 30, disabled: !editable })
+  const p2 = text(form, 'div', '', 'pair')
+  const cnes = orgField(p2, 'CNES', 'input', { value: inst.cnes || '', maxLength: 30, disabled: !editable })
+  const rt = orgField(p2, 'Responsável Técnico', 'input', { value: inst.responsavelTecnico || '', maxLength: 160, disabled: !editable })
+  const p3 = text(form, 'div', '', 'pair')
+  const cons = orgField(p3, 'Conselho / Registro', 'input', { value: inst.registroConselho || '', maxLength: 60, placeholder: 'CRF / CRBM / CRM', disabled: !editable })
+  const tel = orgField(p3, 'Telefone', 'input', { value: inst.telefone || '', maxLength: 50, disabled: !editable })
+  const p4 = text(form, 'div', '', 'pair')
+  const end = orgField(p4, 'Endereço', 'input', { value: inst.endereco || '', maxLength: 300, disabled: !editable })
+  const cid = orgField(p4, 'Cidade / UF', 'input', { value: inst.cidadeUf || '', maxLength: 120, disabled: !editable })
+  const p5 = text(form, 'div', '', 'pair')
+  const em = orgField(p5, 'E-mail institucional', 'input', { type: 'email', value: inst.email || '', maxLength: 200, disabled: !editable })
+  const rod = orgField(p5, 'Rodapé dos relatórios PDF', 'input', { value: inst.rodapeDocumentos || '', maxLength: 300, disabled: !editable })
+
+  const destBox = text(form, 'div', '')
+  text(destBox, 'h3', 'Destinatários de relatórios')
+  const destList = text(destBox, 'div', '')
+  function drawDests() {
+    destList.replaceChildren()
+    if (!dests.length) {
+      text(destList, 'small', 'Nenhum destinatário cadastrado.')
+      return
+    }
+    dests.forEach((d, idx) => {
+      const row = text(destList, 'div', '', 'split')
+      text(row, 'span', [d.nome, d.email, d.cargo].filter(Boolean).join(' · '))
+      if (editable) {
+        const rm = text(row, 'button', 'Remover')
+        rm.type = 'button'
+        rm.onclick = () => { dests.splice(idx, 1); drawDests() }
+      }
+    })
+  }
+  drawDests()
+
+  if (editable) {
+    const addPair = text(destBox, 'div', '', 'pair')
+    const dn = orgField(addPair, 'Nome do destinatário', 'input', { maxLength: 120 })
+    const de = orgField(addPair, 'E-mail do destinatário', 'input', { type: 'email', maxLength: 200 })
+    const addBtn = text(destBox, 'button', '+ Adicionar destinatário')
+    addBtn.type = 'button'
+    addBtn.onclick = () => {
+      const val = de.value.trim().toLowerCase()
+      if (!val || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(val)) {
+        orgSetError({ message: 'Informe um e-mail válido para o destinatário.' })
+        return
+      }
+      if (dests.some(x => x.email.toLowerCase() === val)) {
+        orgSetError({ message: 'Destinatário já cadastrado.' })
+        return
+      }
+      dests.push({ nome: dn.value.trim(), email: val, cargo: '', ativo: true })
+      dn.value = de.value = ''
+      drawDests()
+    }
+    const actions = text(form, 'div', '', 'org-form-actions')
+    const save = text(actions, 'button', 'Salvar dados institucionais', 'primary')
+    save.type = 'submit'
+  }
+
+  form.onsubmit = async e => {
+    e.preventDefault()
+    if (!editable) return
+    try {
+      const updated = await api(`empresas/${orgId}/institucional`, {
+        revisao: Number(inst.revisao),
+        razaoSocial: razao.value.trim(),
+        cnpj: cnpj.value.trim(),
+        cnes: cnes.value.trim(),
+        responsavelTecnico: rt.value.trim(),
+        registroConselho: cons.value.trim(),
+        endereco: end.value.trim(),
+        cidadeUf: cid.value.trim(),
+        telefone: tel.value.trim(),
+        email: em.value.trim(),
+        rodapeDocumentos: rod.value.trim(),
+        destinatarios: dests
+      }, 'PUT')
+      renderOrgInstitucional(host, orgId, updated, editable)
+      orgSetNotice('Dados institucionais atualizados.')
+    } catch (err) {
+      orgSetError(err)
+    }
+  }
 }
 
 function renderOrgIdentidade(panel) {

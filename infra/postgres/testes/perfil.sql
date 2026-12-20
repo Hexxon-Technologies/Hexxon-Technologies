@@ -46,5 +46,6 @@ GRANT UPDATE (modelo,serie,manutencao_tipo,manutencao_tecnico,manutencao_data,ma
 GRANT SELECT, INSERT, UPDATE ON labs.temperatura_ponto, labs.temperatura_medicao TO hx_cadastro;
 GRANT SELECT, INSERT ON labs.temperatura_evento TO hx_cadastro;
 GRANT USAGE, SELECT ON SEQUENCE labs.temperatura_evento_id_seq TO hx_cadastro;
+GRANT SELECT, INSERT, UPDATE ON admin.configuracao_institucional TO hx_cadastro;
 GRANT SELECT, INSERT ON labs.relatorio_v2, labs.relatorio_v2_evento TO hx_cadastro;
 GRANT UPDATE (etiqueta, estado, revisao) ON labs.relatorio_v2 TO hx_cadastro;

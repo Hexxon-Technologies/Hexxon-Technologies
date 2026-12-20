@@ -28,6 +28,7 @@ function clearDashboard() {
   resetNative()
   temperatura.reset()
   relatorios.reset()
+  institucional.reset()
   for (const id of ['metricsLabs','workQueue','activity','dashboardStatus']) byId(id).replaceChildren()
   byId('emptyLabs').hidden=true
 }
@@ -79,6 +80,9 @@ function showLabView(entry,view,summary,options) {
   }
   if (view==='relatorios') {
     relatorios.open()
+  }
+  if (view==='modulos') {
+    institucional.open()
   }
   if (nativeViews[view]) openNative(view,options?.filter)
   if (view==='cobas') byId('showCobas').click()
