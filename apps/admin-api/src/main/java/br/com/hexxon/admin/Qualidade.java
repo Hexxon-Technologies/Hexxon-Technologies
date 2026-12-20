@@ -429,11 +429,18 @@ class Qualidade {
         return ResponseEntity.ok(Map.of("incluidos",1));
     }
 
-    private void incluirLinha(UUID vinculo,Referencia r,Entrada l,UUID importacao,UUID reagente) {
+    UUID incorporar(UUID org,UUID unidade,UUID vinculo,Referencia r,Entrada linha) {
+        if (r.exameId()!=null) CatalogoCQ.exigirAtivo(catalogo.bloquear(org,unidade,r.exameId()));
+        return incluirLinha(vinculo,r,linha,null,null);
+    }
+
+    private UUID incluirLinha(UUID vinculo,Referencia r,Entrada l,UUID importacao,UUID reagente) {
         exigir(l!=null && dataValida(l.data()) && !l.data().isBefore(r.inicio()) && !l.data().isAfter(r.fim())
             && !l.data().isAfter(LocalDate.now()),"A data deve pertencer à vigência e não pode ser futura.");
         validar(r,l.valor(),l.observado());
-        gravar(vinculo,r,UUID.randomUUID(),null,l,"",null,null,new ContextoRodada(null,reagente,null,null,null,importacao));
+        var id=UUID.randomUUID();
+        gravar(vinculo,r,id,null,l,"",null,null,new ContextoRodada(null,reagente,null,null,null,importacao));
+        return id;
     }
 
     private static final String LEITURAS="""

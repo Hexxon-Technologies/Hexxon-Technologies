@@ -1,7 +1,7 @@
 'use strict'
 
 // Cada rota volta a consultar as permissões do vínculo antes de abrir uma rotina.
-const labsViews = {qualidade:'Controle de qualidade',reagentes:'Reagentes',equipamentos:'Equipamentos',inicio:'Visão geral', temperatura:'Temperatura', relatorios:'Relatórios', cobas:'COBAS MIRA', modulos:'Meus acessos'}
+const labsViews = {auditoria:'Auditoria',pendencias:'Pendências de CQ',qualidade:'Controle de qualidade',reagentes:'Reagentes',equipamentos:'Equipamentos',inicio:'Visão geral', temperatura:'Temperatura', relatorios:'Relatórios', cobas:'COBAS MIRA', modulos:'Meus acessos'}
 const labButtons = document.querySelectorAll('#labsNav [data-view]')
 
 function labsShell(active) {
@@ -29,11 +29,13 @@ function clearDashboard() {
   temperatura.reset()
   relatorios.reset()
   institucional.reset()
+  byId('centralWork').hidden=true
+  byId('centralWork').replaceChildren()
   for (const id of ['metricsLabs','workQueue','activity','dashboardStatus']) byId(id).replaceChildren()
   byId('emptyLabs').hidden=true
 }
 
-const productRoutes={qualidade:'/labs/qualidade',reagentes:'/labs/reagentes',equipamentos:'/labs/equipamentos',inicio:'/labs/', temperatura:'/labs/temperatura', relatorios:'/labs/relatorios', cobas:'/labs/cobas', modulos:'/labs/acessos'}
+const productRoutes={auditoria:'/labs/auditoria',pendencias:'/labs/pendencias-cq',qualidade:'/labs/qualidade',reagentes:'/labs/reagentes',equipamentos:'/labs/equipamentos',inicio:'/labs/', temperatura:'/labs/temperatura', relatorios:'/labs/relatorios', cobas:'/labs/cobas', modulos:'/labs/acessos'}
 function labRoute() {
   if (location.pathname==='/labs') return 'inicio'
   const route=Object.keys(productRoutes).find(key=>productRoutes[key]===location.pathname)
@@ -51,6 +53,8 @@ function showLabView(entry,view,summary,options) {
   const enabled={inicio:true,temperatura:entry.temperaturas,cobas:links.cobas,modulos:true}
   for (const [name,spec] of Object.entries(nativeViews)) enabled[name]=entry.modulos.includes(spec.module)
   const hasNative=Object.keys(nativeViews).some(k=>enabled[k])
+  enabled.auditoria=entry.contexto.papel==='administrador'
+  enabled.pendencias=enabled.auditoria && entry.modulos.includes('controle_qualidade')
   enabled.relatorios=hasNative || entry.temperaturas
   display('product')
   byId('operationsLabel').hidden=!entry.temperaturas && !links.cobas && !hasNative
@@ -80,6 +84,12 @@ function showLabView(entry,view,summary,options) {
   }
   if (view==='relatorios') {
     relatorios.open()
+  }
+  if (view==='auditoria' || view==='pendencias') {
+    const host=byId('centralWork')
+    host.hidden=false
+    if (view==='auditoria') centrais.auditoria(host,'contextos/'+c.vinculoId+'/auditoria',entry.modulos)
+    else centrais.pendencias(host,entry.revisarCQ,options)
   }
   if (view==='modulos') {
     institucional.open()
@@ -146,6 +156,7 @@ function renderDashboard({temperatura:t,cobas,falhaTemperatura,entrada,rotinas})
       const detail=appendText(line,'small',summaryText)
       if (late) detail.className='late'
     }
+    if (rotinas.pendenciasCQ) alertas.push(['Pendências de CQ',rotinas.pendenciasCQ+' para conferir','pendencias'])
     if (rotinas.tempNaoConformesMes) alertas.push(['Temperatura fora da faixa (mês)',rotinas.tempNaoConformesMes+(rotinas.tempNaoConformesMes===1?' desvio':' desvios'),'temperatura','NAO_CONFORME'])
     if (rotinas.calibracoesVencendo) alertas.push(['Calibrações de termômetros (30 d)',rotinas.calibracoesVencendo+(rotinas.calibracoesVencendo===1?' ponto':' pontos'),'temperatura','expiring'])
     if (alertas.length) {

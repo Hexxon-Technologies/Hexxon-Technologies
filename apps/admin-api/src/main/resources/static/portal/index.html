@@ -10,6 +10,8 @@
   <link rel="stylesheet" href="/portal/manutencao.css">
   <link rel="stylesheet" href="/portal/temperatura.css">
   <link rel="stylesheet" href="/portal/relatorios.css">
+  <link rel="stylesheet" href="/centrais.css">
+  <script defer src="/centrais.js"></script>
   <script defer src="/portal/qualidade.js"></script>
   <script defer src="/portal/estoque.js"></script>
   <script defer src="/portal/manutencao.js"></script>
@@ -68,6 +70,8 @@
           <button data-view="relatorios" hidden><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5"/></svg>Relatórios</button>
           <button data-view="cobas"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 14h16M8 8h8M8 17h2"/></svg>COBAS MIRA</button>
           <small>Organização</small>
+          <button data-view="pendencias" hidden><svg viewBox="0 0 24 24"><path d="M14 4H4v16h16v-8M8 9h4M8 14h4M16 6l2 2 4-5"/></svg>Pendências de CQ</button>
+          <button data-view="auditoria" hidden><svg viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v6l4 2"/></svg>Auditoria</button>
           <button data-view="modulos"><svg viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>Meus acessos</button>
         </nav>
         <nav id="portalNav" class="hx-nav" aria-label="Área da equipe">
@@ -129,6 +133,7 @@
                 <div id="activity"></div>
               </div>
             </section>
+            <section id="centralWork" hidden></section>
             <section id="nativeWork" hidden>
               <nav id="cqTabs" hidden aria-label="Controle de qualidade">
                 <button data-cq="medicoes">Medições</button><button data-cq="referencias">Referências</button>

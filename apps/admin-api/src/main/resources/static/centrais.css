@@ -1,0 +1,53 @@
+/* Acentos e superfícies seguem o tema da organização. */
+.hx-central {min-width:0;overflow-wrap:anywhere;container-type:inline-size}
+.hx-central .central-filters {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--hx-md);align-items:end;margin-top:var(--hx-lg)}
+.hx-central .central-filters label {margin:0}
+.hx-central .central-filters input {min-width:0;max-width:100%}
+.hx-central form.central-filters label:has([name=busca]) {grid-column:span 3}
+.central-filters .hx-group {flex-wrap:wrap;justify-content:flex-end}
+.hx-central .central-status:not(:empty) {color:var(--hx-accent);font-weight:550;padding-top:var(--hx-md)}
+.central-list {margin-top:var(--hx-lg)}
+.central-event,.central-review {border-top:1px solid var(--hx-line)}
+.central-event summary,.central-review {display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr) auto;
+  align-items:center;gap:var(--hx-md);padding:var(--hx-md) 0;font-size:15px}
+.central-event summary {cursor:pointer;list-style:none}
+.central-event summary::-webkit-details-marker {display:none}
+.central-event summary::after {content:'+';font-size:21px;color:var(--hx-accent)}
+.central-event[open] summary::after {content:'−'}
+.central-event summary:hover strong,.central-event[open] strong {color:var(--hx-accent)}
+.central-list small {display:block;font-size:14px;margin-top:var(--hx-unit)}
+.central-list .hx-tag {justify-self:start}
+.central-event dl {background:var(--hx-paper);border-radius:var(--hx-radius);padding:var(--hx-md);margin-bottom:var(--hx-md)}
+.central-event dl div {display:flex;gap:var(--hx-sm);flex-wrap:wrap;font-size:14px}
+.central-event dt {min-width:110px}
+.central-counts {display:flex;gap:var(--hx-sm);flex-wrap:wrap;margin-top:var(--hx-md)}
+.central-counts strong {font-size:20px}
+.central-pager {border-top:1px solid var(--hx-line);padding-top:var(--hx-md)}
+.central-empty {text-align:center;padding:var(--hx-lg);background:var(--hx-paper);border-radius:var(--hx-radius)}
+.hx-central .central-drawer {width:min(540px,100%);padding:var(--hx-lg);overflow:auto}
+.central-drawer .hx-field,.central-drawer dl,.central-check {margin-top:var(--hx-md)}
+.central-drawer .central-check {display:flex;align-items:flex-start;gap:var(--hx-sm)}
+.central-check input {flex:none;width:18px;height:18px;accent-color:var(--hx-accent)}
+.central-drawer [role=alert] {color:var(--hx-danger)}
+#area .hx-central .hx-btn {width:auto}
+@container (max-width:820px) {
+  .hx-central .central-filters {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .hx-central form.central-filters label:has([name=busca]) {grid-column:auto}
+}
+@container (max-width:600px) {
+  .hx-central .central-filters,.central-event summary,.central-review {grid-template-columns:minmax(0,1fr);gap:var(--hx-sm)}
+  .central-event summary {position:relative;padding-right:var(--hx-lg)}
+  .central-event summary::after {position:absolute;top:var(--hx-md);right:0}
+  .central-counts {gap:0}
+  .central-counts .hx-btn {padding:var(--hx-unit) var(--hx-sm);font-size:14px}
+  .central-counts strong {font-size:17px}
+  .central-filters .hx-group {justify-content:start}
+}
+.hx-central .central-drawer .hx-actions {position:static;padding-bottom:0}
+.hx-central .central-drawer dl div {padding-block:10px}
+.hx-central .central-drawer dd {min-width:0}
+.central-event dl .hx-btn {margin-top:var(--hx-sm)}
+@media (max-width:560px) {
+  .hx-central .central-drawer {padding:var(--hx-md)}
+  .hx-central .central-drawer dl div {gap:var(--hx-unit);font-size:14px}
+}

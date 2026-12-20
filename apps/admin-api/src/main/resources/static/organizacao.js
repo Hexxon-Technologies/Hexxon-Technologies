@@ -151,6 +151,7 @@ function renderOrganization() {
   byId('orgReadOnly').hidden = orgCanEdit()
 
   for (const btn of document.querySelectorAll('[data-org-tab]')) {
+    if (btn.dataset.orgTab === 'auditoria') btn.hidden = session?.conta?.perfil !== 'ADMIN'
     btn.setAttribute('aria-pressed', String(btn.dataset.orgTab === orgTab))
   }
   const panel = byId('orgPanel')
@@ -161,6 +162,7 @@ function renderOrganization() {
     unidades: renderOrgUnidades,
     funcionarios: renderOrgFuncionarios,
     contratos: renderOrgContratos,
+    auditoria: host => centrais.auditoria(host, 'empresas/' + o.id + '/auditoria'),
     permissoes: renderOrgPermissoes
   }
   ;(builders[orgTab] || renderOrgCadastro)(panel)

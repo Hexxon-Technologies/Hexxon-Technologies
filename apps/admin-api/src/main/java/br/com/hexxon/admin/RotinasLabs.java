@@ -84,11 +84,11 @@ class RotinasLabs {
     record Indicador(String rotina,long abertos,long atrasados) {}
     record PainelUnidade(String unidade,List<Indicador> indicadores,long pendenciasEstoque,
                          long lotesVencendo,long manutencoesHoje,long manutencoesSemana,long cqMes,
-                         long tempNaoConformesMes,long calibracoesVencendo) {}
+                         long tempNaoConformesMes,long calibracoesVencendo,long pendenciasCQ) {}
 
     PainelUnidade resumo(PortalProdutos.Entrada entrada,PortalProdutos.Resumo temperatura) {
         var permitidas=unidades(entrada.contexto());
-        if (permitidas.isEmpty()) return new PainelUnidade("",List.of(),0,0,0,0,0,0,0);
+        if (permitidas.isEmpty()) return new PainelUnidade("",List.of(),0,0,0,0,0,0,0,0);
         var unidade=permitidas.get(0);
         LocalDate hoje=LocalDate.now();
         UUID org=entrada.contexto().organizacaoId();
@@ -125,9 +125,13 @@ class RotinasLabs {
                 ORDER BY l.id,l.revisao DESC
             ) u WHERE NOT u.anulada AND u.data BETWEEN ? AND ?
             """).params(org,unidade.id(),hoje.withDayOfMonth(1),hoje.withDayOfMonth(hoje.lengthOfMonth())).query(Long.class).single() : 0;
+        long pendenciasCQ=entrada.revisarCQ() ? db.sql("""
+            SELECT count(*) FROM labs.cq_fila f LEFT JOIN labs.cq_decisao d USING (organizacao_id,unidade_id,origem_id)
+            WHERE f.organizacao_id=? AND f.unidade_id=? AND d.origem_id IS NULL
+            """).params(org,unidade.id()).query(Long.class).single() : 0;
         return new PainelUnidade(unidade.nome(),indicadores,pendentes,vencendo,manHoje,manSemana,cqMes,
             temperatura==null ? 0 : temperatura.naoConformesMes(),
-            temperatura==null ? 0 : temperatura.calibracoesVencendo());
+            temperatura==null ? 0 : temperatura.calibracoesVencendo(),pendenciasCQ);
     }
 
     void validarUnidade(List<Unidade> permitidas, UUID id) {

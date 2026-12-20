@@ -13,7 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 class PortalProdutos {
     record Entrada(String codigo, PortalCliente.Contexto contexto, List<String> modulos,
-                   boolean temperaturas, LabsEnsaio.Integracoes integracoes) {}
+                   boolean temperaturas, LabsEnsaio.Integracoes integracoes,boolean revisarCQ) {}
     record Linha(String ponto, LocalDate data, LocalTime hora, BigDecimal minima, BigDecimal maxima, String estado, String responsavel) {}
 
     private final RotinasLabs rotinas;
@@ -35,7 +35,9 @@ class PortalProdutos {
             throw new GestaoEmpresaService.Falha(HttpStatus.FORBIDDEN,"Labs indisponível para este vínculo.");
         var links=abertura.links();
         boolean tempNativa=area.modulosLabs().contains("manutencao_temperaturas");
-        return new Entrada(codigo,area.contexto(),area.modulosLabs(),tempNativa,links);
+        return new Entrada(codigo,area.contexto(),area.modulosLabs(),tempNativa,links,
+            "administrador".equals(area.contexto().papel()) && area.modulosLabs().contains("controle_qualidade")
+            && area.permissoes().containsAll(List.of("importar_cq","registrar_cq")));
     }
 
     record Dia(LocalDate data,long total) {}

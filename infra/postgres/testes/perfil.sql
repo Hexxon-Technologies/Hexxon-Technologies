@@ -49,3 +49,5 @@ GRANT USAGE, SELECT ON SEQUENCE labs.temperatura_evento_id_seq TO hx_cadastro;
 GRANT SELECT, INSERT, UPDATE ON admin.configuracao_institucional TO hx_cadastro;
 GRANT SELECT, INSERT ON labs.relatorio_v2, labs.relatorio_v2_evento TO hx_cadastro;
 GRANT UPDATE (etiqueta, estado, revisao) ON labs.relatorio_v2 TO hx_cadastro;
+GRANT SELECT ON labs.auditoria, labs.cq_fila TO hx_cadastro;
+GRANT SELECT, INSERT ON labs.cq_decisao TO hx_cadastro;
