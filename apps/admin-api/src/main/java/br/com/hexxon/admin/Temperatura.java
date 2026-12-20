@@ -70,7 +70,7 @@ class Temperatura {
 
     record Evento(long revisao,String acao,String autor,String motivo,OffsetDateTime instante,
                   LocalDate data,LocalTime hora,String periodo,BigDecimal tempMin,BigDecimal tempMax,
-                  BigDecimal tempAtual,BigDecimal umidade,String situacao,String acaoCorretiva,String observacoes) {}
+                  BigDecimal tempAtual,BigDecimal umidade,String situacao,String acaoCorretiva,String observacoes,boolean assistida) {}
 
     record Resumo(LocalDate hoje,int totalPontos,int pontosAtivos,long registrosHoje,
                   List<PortalProdutos.Ponto> pendentesHoje,long naoConformesHoje,long naoConformesMes,
@@ -90,7 +90,7 @@ class Temperatura {
                          LocalDate data,LocalTime hora,String periodo,BigDecimal tempMin,BigDecimal tempMax,
                          BigDecimal tempAtual,BigDecimal tempMinIn,BigDecimal tempMaxIn,BigDecimal umidade,
                          String acaoCorretiva,String observacoes,FotoEntrada fotoMax,FotoEntrada fotoMin,
-                         Boolean removerFotoMax,Boolean removerFotoMin,String motivo) {}
+                         Boolean removerFotoMax,Boolean removerFotoMin,String motivo,UUID leituraMax,UUID leituraMin) {}
 
     private record FotoValidada(String tipo,String nome,byte[] dados) {}
 
@@ -407,7 +407,7 @@ class Temperatura {
     }
 
     private void registrarEvento(UUID org,UUID unidade,UUID medicaoId,long revisao,String acao,
-                                 UUID vinculo,String motivo) {
+                                 UUID vinculo,String motivo,UUID leituraMax,UUID leituraMin) {
         db.sql("""
             INSERT INTO labs.temperatura_evento(organizacao_id,unidade_id,medicao_id,revisao,acao,vinculo_id,motivo,snapshot)
             SELECT organizacao_id,unidade_id,id,revisao,?,?,?,
@@ -416,9 +416,19 @@ class Temperatura {
                        'tempMinIn',temp_min_in,'tempMaxIn',temp_max_in,'umidade',umidade,
                        'situacao',situacao,'acaoCorretiva',acao_corretiva,'observacoes',observacoes,
                        'temFotoMax',foto_max_dados IS NOT NULL,'temFotoMin',foto_min_dados IS NOT NULL,
-                       'anulada',anulada)
+                       'anulada',anulada,'leituraMax',?::uuid,'leituraMin',?::uuid)
             FROM labs.temperatura_medicao WHERE id=?
-            """).params(acao,vinculo,motivo,medicaoId).update();
+            """).params(acao,vinculo,motivo,leituraMax,leituraMin,medicaoId).update();
+    }
+
+    private void conferirLeitura(UUID evento,String lado,UUID org,UUID unidade,UUID vinculo,UUID ponto,
+                                 FotoValidada foto,Boolean remover) {
+        if (evento==null) return;
+        exigir(foto!=null && !Boolean.TRUE.equals(remover) && db.sql("""
+            SELECT EXISTS(SELECT FROM labs.assistencia_evento WHERE id=? AND organizacao_id=? AND unidade_id=?
+              AND vinculo_id=? AND alvo=? AND recurso=? AND resultado='sugestao')
+            """).params(evento,org,unidade,vinculo,ponto,"visor_"+lado).query(Boolean.class).single(),
+            "A leitura não corresponde ao contexto da medição. Confira a foto novamente.");
     }
 
     @PostMapping("/medicoes")
@@ -453,7 +463,7 @@ class Temperatura {
                 SET anulada=true,motivo_anulacao=?,revisao=?,atualizado_em=clock_timestamp()
                 WHERE organizacao_id=? AND unidade_id=? AND id=?
                 """).params(motivo,novaRev,c.organizacaoId(),unidade,d.id()).update();
-            registrarEvento(c.organizacaoId(),unidade,d.id(),novaRev,"anular",vinculo,motivo);
+            registrarEvento(c.organizacaoId(),unidade,d.id(),novaRev,"anular",vinculo,motivo,null,null);
             return ResponseEntity.ok(Map.of("id",d.id(),"revisao",novaRev));
         }
 
@@ -492,6 +502,8 @@ class Temperatura {
         }
         var fotoMax=validarFoto(d.fotoMax());
         var fotoMin=validarFoto(d.fotoMin());
+        conferirLeitura(d.leituraMax(),"max",c.organizacaoId(),unidade,vinculo,ponto.id(),fotoMax,d.removerFotoMax());
+        conferirLeitura(d.leituraMin(),"min",c.organizacaoId(),unidade,vinculo,ponto.id(),fotoMin,d.removerFotoMin());
 
         if (registrar) {
             UUID id=UUID.randomUUID();
@@ -506,7 +518,7 @@ class Temperatura {
                     fotoMax==null?null:fotoMax.tipo(),fotoMax==null?null:fotoMax.nome(),fotoMax==null?null:fotoMax.dados(),
                     fotoMin==null?null:fotoMin.tipo(),fotoMin==null?null:fotoMin.nome(),fotoMin==null?null:fotoMin.dados(),
                     vinculo).update();
-            registrarEvento(c.organizacaoId(),unidade,id,1,"registrar",vinculo,"");
+            registrarEvento(c.organizacaoId(),unidade,id,1,"registrar",vinculo,"",d.leituraMax(),d.leituraMin());
             return ResponseEntity.status(CREATED).body(Map.of("id",id,"situacao",situacao,"revisao",1));
         }
 
@@ -543,7 +555,7 @@ class Temperatura {
                 d.umidade(),situacao,acaoCorretiva,observacoes,
                 maxTipo,maxNome,maxDados,minTipo,minNome,minDados,
                 novaRev,c.organizacaoId(),unidade,d.id()).update();
-        registrarEvento(c.organizacaoId(),unidade,d.id(),novaRev,"editar",vinculo,motivo);
+        registrarEvento(c.organizacaoId(),unidade,d.id(),novaRev,"editar",vinculo,motivo,d.leituraMax(),d.leituraMin());
         return ResponseEntity.ok(Map.of("id",d.id(),"situacao",situacao,"revisao",novaRev));
     }
 
@@ -564,7 +576,8 @@ class Temperatura {
                    (e.snapshot->>'umidade')::numeric AS umidade,
                    e.snapshot->>'situacao' AS situacao,
                    e.snapshot->>'acaoCorretiva' AS acao_corretiva,
-                   e.snapshot->>'observacoes' AS observacoes
+                   e.snapshot->>'observacoes' AS observacoes,
+                   (e.snapshot->>'leituraMax' IS NOT NULL OR e.snapshot->>'leituraMin' IS NOT NULL) AS assistida
             FROM labs.temperatura_evento e
             JOIN admin.vinculo v ON v.id=e.vinculo_id
             JOIN admin.pessoa pe ON pe.id=v.pessoa_id
@@ -664,7 +677,7 @@ class Temperatura {
         String acaoCorretiva="NAO_CONFORME".equals(situacao) ? "Desvio registrado — pendente detalhamento na ficha." : "";
         var res=salvarMedicao(conta,vinculo,new PedidoMedicao("registrar",d.envio(),u,null,null,d.ponto(),
             LocalDate.now(),LocalTime.now().withSecond(0).withNano(0),"UNICO",d.minima(),d.maxima(),
-            null,null,null,null,acaoCorretiva,"",null,null,false,false,null));
+            null,null,null,null,acaoCorretiva,"",null,null,false,false,null,null,null));
         return new PortalProdutos.Recibo((UUID)res.getBody().get("id"));
     }
 

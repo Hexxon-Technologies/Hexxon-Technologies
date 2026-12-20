@@ -345,6 +345,7 @@ function cqRender() {
     cqAdd(block,'strong',pending)
   }
   if (cqTab==='grafico') cqChart(root,rows,ref)
+  assistencia.serie(root,ref,rows,start,end)
   const panel=cqAdd(root,'section','','hx-panel')
   const head=cqAdd(panel,'div','','split')
   cqAdd(head,'h2','Histórico da série')

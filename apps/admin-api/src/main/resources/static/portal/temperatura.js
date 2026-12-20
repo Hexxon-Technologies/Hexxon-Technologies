@@ -474,6 +474,11 @@ const temperatura=(()=>{
     field(d1,'hora','Hora','time',r?.hora?fmtTime(r.hora):hhmm,true)
     field(fields,'periodo','Período','select',r?.periodo||'UNICO',true,{options:periodos})
 
+    const openPhoto=btn(fields,'Ler fotos do visor',()=>{
+      photos.open=true
+      photos.querySelector('[name=fotoMax]').focus()
+    },'plain')
+    openPhoto.classList.add('ia-atalho')
     const t1=pair(fields)
     const minIn=field(t1,'tempMin','Mínima OUT (°C)','number',r?.tempMin??'',true)
     const maxIn=field(t1,'tempMax','Máxima OUT (°C)','number',r?.tempMax??'',true)
@@ -514,12 +519,18 @@ const temperatura=(()=>{
       inp.onchange=()=>{
         previewSlot.replaceChildren()
         const file=inp.files?.[0]
-        if (!file) { previewSlot.hidden=true; return }
+        if (!file || file.size>3*1024*1024 || !['image/jpeg','image/png','image/webp'].includes(file.type)) {
+          previewSlot.hidden=true
+          return
+        }
+        const remove=photos.querySelector('[name='+ (key==='fotoMax'?'removerFotoMax':'removerFotoMin') +']')
+        if (remove) remove.checked=false
         previewSlot.hidden=false
         previewSlot.className='temp-photo-card'
         appendText(previewSlot,'small',title+' · '+file.name)
         const reader=new FileReader()
         reader.onload=()=>{
+          if (inp.files[0]!==file) return
           const img=document.createElement('img')
           img.alt=title
           img.src=String(reader.result)
@@ -569,6 +580,7 @@ const temperatura=(()=>{
       statusBox.textContent=ok?'Dentro da faixa aceitável (Conforme).':'Fora da faixa aceitável (Não conforme) · Informe a ação corretiva.'
       actionField.required=!ok
     }
+    assistencia.visor(photos,fields,state,pointSelect,extra,evaluateLive)
     pointSelect.onchange=minIn.oninput=maxIn.oninput=humIn.oninput=evaluateLive
     evaluateLive()
   }
@@ -630,6 +642,7 @@ const temperatura=(()=>{
         appendText(art,'strong',nomes[e.acao]||e.acao)
         appendText(art,'small','Revisão '+e.revisao+' · '+e.autor+' · '+new Date(e.instante).toLocaleString('pt-BR'))
         appendText(art,'small',fmtDate(e.data)+' '+fmtTime(e.hora)+' · Mín '+fmtNum(e.tempMin,' °C')+' · Máx '+fmtNum(e.tempMax,' °C')+' · '+(e.situacao==='NAO_CONFORME'?'Não conforme':'Conforme'))
+        if (e.assistida) appendText(art,'small','Leitura assistida · conferida pelo operador')
         if (e.acaoCorretiva) appendText(art,'small','Ação corretiva: '+e.acaoCorretiva)
         if (e.motivo) appendText(art,'p','Motivo: '+e.motivo)
       }
@@ -708,8 +721,12 @@ const temperatura=(()=>{
           dialog.close()
           await load(state.unidade,'Medição anulada. Histórico preservado.')
         } else {
-          const fotoMax=await readPhotoInput(e.currentTarget.querySelector('input[name=fotoMax]'))
-          const fotoMin=await readPhotoInput(e.currentTarget.querySelector('input[name=fotoMin]'))
+          const {max:leituraMax,min:leituraMin}=state.task.leituras
+          const [fotoMax,fotoMin]=await Promise.all([
+            readPhotoInput(e.currentTarget.querySelector('input[name=fotoMax]')),
+            readPhotoInput(e.currentTarget.querySelector('input[name=fotoMin]'))
+          ])
+          if (state!==session || state.task?.envio!==envio) return
           await api(apiBase()+'medicoes',{
             acao:mode,envio:mode==='registrar'?envio:null,unidade:state.unidade,
             id:item?.id||null,revisao:item?.revisao??null,pontoId:val('pontoId'),
@@ -718,7 +735,7 @@ const temperatura=(()=>{
             tempAtual:numOrNull(val('tempAtual')),tempMinIn:numOrNull(val('tempMinIn')),
             tempMaxIn:numOrNull(val('tempMaxIn')),umidade:numOrNull(val('umidade')),
             acaoCorretiva:val('acaoCorretiva'),observacoes:val('observacoes'),
-            fotoMax,fotoMin,
+            fotoMax,fotoMin,leituraMax,leituraMin,
             removerFotoMax:fd.get('removerFotoMax')==='on',
             removerFotoMin:fd.get('removerFotoMin')==='on',
             motivo:mode==='editar'?val('motivo'):null

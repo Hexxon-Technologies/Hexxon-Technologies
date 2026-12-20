@@ -51,3 +51,4 @@ GRANT SELECT, INSERT ON labs.relatorio_v2, labs.relatorio_v2_evento TO hx_cadast
 GRANT UPDATE (etiqueta, estado, revisao) ON labs.relatorio_v2 TO hx_cadastro;
 GRANT SELECT ON labs.auditoria, labs.cq_fila TO hx_cadastro;
 GRANT SELECT, INSERT ON labs.cq_decisao TO hx_cadastro;
+GRANT SELECT, INSERT ON labs.assistencia_evento TO hx_cadastro;
