@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Portal do cliente · Hexxon</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/painel.css">
+  <link rel="stylesheet" href="/portal/portal.css">
+  <script defer src="/portal/qualidade.js"></script>
+  <script defer src="/portal/estoque.js"></script>
+  <script defer src="/portal/rotinas.js"></script>
+  <script defer src="/portal/labs.js"></script>
+  <script defer src="/portal/portal.js"></script>
+</head>
+<body class="hx-admin client-app">
+  <div class="demo"><div class="wrap">Ambiente de teste · Dados fictícios</div></div>
+  <header class="wrap split" id="guest">
+    <div class="identity"><b>hexxon</b><span>Portal do cliente</span></div>
+    <span>Área da equipe</span>
+  </header>
+  <div class="wrap" role="alert" id="error"></div>
+  <main class="wrap" id="gate" hidden>
+    <div class="welcome portal-welcome">
+      <div><span class="eyebrow">Hexxon Technologies</span><h1>Portal do cliente</h1><p>Entre com sua conta profissional e escolha onde vai trabalhar.</p></div>
+      <svg viewBox="0 0 440 165" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5">
+        <path id="wave" d="M-10 128H90Q140 128 173 86L208 41Q232 10 285 10H450"/>
+        <use href="#wave" y="10"/><use href="#wave" y="20"/><use href="#wave" y="30"/><use href="#wave" y="40"/>
+        <use href="#wave" y="50"/><use href="#wave" y="60"/><use href="#wave" y="70"/><use href="#wave" y="80"/>
+        <use href="#wave" y="90"/><use href="#wave" y="100"/><use href="#wave" y="110"/>
+      </svg>
+    </div>
+    <form id="loginForm">
+      <h2 id="formTitle">Entrar no portal</h2>
+      <p id="formHint">Use o e-mail do seu vínculo profissional.</p>
+      <label>E-mail<input id="email" type="email" required maxlength="254" autocomplete="username"></label>
+      <label id="codeLabel" hidden>Código do convite<input id="code" autocomplete="off" spellcheck="false" maxlength="32" disabled required></label>
+      <label>Senha<input id="password" type="password" required maxlength="128" autocomplete="current-password"></label>
+      <button type="submit" class="primary" id="submit">Entrar</button>
+      <button type="button" id="toggle">Aceitar convite</button>
+    </form>
+  </main>
+  <div id="workspace" hidden>
+    <aside id="rail">
+      <div class="split">
+        <div id="brand">
+          <img id="logo" src="/portal/biodiagnostico.svg" alt="Laboratório Biodiagnóstico" hidden>
+          <strong id="monogram">hexxon</strong>
+          <small id="brandArea">Área da equipe</small>
+        </div>
+        <button id="menu" aria-controls="switcher" aria-expanded="false">Menu</button>
+      </div>
+      <div id="switcher">
+        <nav id="labsNav" class="hx-nav" aria-label="Área do laboratório" hidden>
+          <button data-view="inicio"><svg viewBox="0 0 24 24"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>Visão geral</button>
+          <small id="operationsLabel">Rotinas</small>
+          <button data-view="qualidade" hidden><svg viewBox="0 0 24 24"><path d="M8 5H4v16h16V5h-4M8 3h8v4H8zM8 13l3 3 5-6"/></svg>Controle de qualidade</button>
+          <button data-view="reagentes" hidden><svg viewBox="0 0 24 24"><path d="m3 7 9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10"/></svg>Reagentes</button>
+          <button data-view="temperatura"><svg viewBox="0 0 24 24"><path d="M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0M12 9v9M18 5h3m-3 4h2"/></svg>Temperatura</button>
+          <button data-view="equipamentos" hidden><svg viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8M12 17v4M6 11h3l2-4 3 7 2-3h2"/></svg>Equipamentos</button>
+          <button data-view="cobas"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 14h16M8 8h8M8 17h2"/></svg>COBAS MIRA</button>
+          <small>Organização</small>
+          <button data-view="modulos"><svg viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>Meus acessos</button>
+        </nav>
+        <nav id="portalNav" class="hx-nav" aria-label="Área da equipe">
+          <button data-page="home" aria-current="page"><svg viewBox="0 0 24 24"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>Início</button>
+          <button data-page="rights"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6q0 5-8 9-8-4-8-9V6z M8 12l3 3 5-6"/></svg>Meus acessos</button>
+        </nav>
+        <div class="profile">
+          <strong id="signedIn"></strong>
+          <small id="profileRole"></small>
+        </div>
+      </div>
+    </aside>
+    <div class="client-content">
+      <div class="split topbar">
+        <div><b id="productName">Portal do cliente</b><span aria-hidden="true"> / </span><span id="crumb">Início</span></div>
+        <div class="split"><button id="chooseUnit" hidden aria-expanded="false" aria-controls="unitControls">Trocar vínculo</button>
+        <button id="leave">Sair</button></div>
+      </div>
+      <main>
+        <div id="unitControls" class="context-row">
+          <label for="context">Organização, unidade e papel
+            <select id="context" aria-describedby="contextHint"></select>
+          </label>
+          <button id="refresh">Atualizar vínculos</button>
+        </div>
+        <p id="contextHint" role="status"></p>
+        <div id="area" hidden>
+          <div class="split company-head">
+            <div><h1 id="company"></h1><p id="scope"></p></div>
+            <span class="hx-tag" id="role"></span>
+          </div>
+          <section id="home">
+            <p id="labs"></p>
+            <div class="hx-panel" id="contractBox" hidden>
+              <div class="split"><h2>Contrato da organização</h2><button id="viewContract">Consultar contrato</button></div>
+              <p id="contractResult" role="status"></p>
+            </div>
+          </section>
+          <section id="rights" hidden>
+            <div class="hx-panel">
+              <h2>Meus acessos</h2><p>Permissões do vínculo selecionado</p>
+              <ul id="permissions"></ul>
+            </div>
+          </section>
+          <section id="product" hidden>
+            <div class="split labs-heading">
+              <div><h1 id="viewTitle" tabindex="-1"></h1><p id="viewSubtitle"></p></div>
+              <div class="lab-actions" id="dashboardActions">
+                <button id="updateDashboard">Atualizar</button>
+                <button class="primary" id="quickReading">+ Registrar medição</button>
+              </div>
+            </div>
+            <section id="dashboard" aria-label="Resumo operacional">
+              <p id="dashboardStatus" role="status"></p>
+              <p id="emptyLabs" hidden>Este vínculo ainda não tem rotinas integradas disponíveis neste ambiente.</p>
+              <div id="metricsLabs"></div>
+              <div id="labColumns">
+                <div id="workQueue"></div>
+                <div id="activity"></div>
+              </div>
+            </section>
+            <section id="nativeWork" hidden>
+              <nav id="cqTabs" hidden aria-label="Controle de qualidade">
+                <button data-cq="medicoes">Medições</button><button data-cq="referencias">Referências</button>
+                <button id="cqExams" data-cq="exames">Exames</button>
+                <button data-cq="grafico">Gráfico e estatísticas</button><button id="cqBio" data-cq="bio" hidden>Bio × Controle Interno</button><button id="cqSed" data-cq="sed" hidden>Sedimento</button><button data-cq="area">Histórico da área</button>
+                <button data-cq="importacoes">Importações</button><button data-cq="pdf">Relatórios</button><button data-cq="documentos">Revisões documentais</button>
+              </nav>
+              <div class="split native-tools">
+                <label>Unidade<select id="nativeUnit"></select></label>
+                <div class="lab-actions"><button id="reloadNative">Atualizar</button><button class="primary" id="newNative"></button></div>
+              </div>
+              <p id="nativeNotice" role="status"></p>
+              <section id="cqWork" hidden>
+                <div class="native-filters">
+                  <label>Área<select id="cqArea"></select></label>
+                  <label>Referência<select id="cqRef"></select></label>
+                </div>
+                <div id="cqPeriod" class="cq-grid">
+                  <label>De<input type="date" id="cqFrom"></label><label>Até<input type="date" id="cqTo"></label>
+                </div>
+                <div class="split cq-tools">
+                  <div id="cqSummary"></div>
+                  <div class="lab-actions">
+                    <button id="cqPncq" hidden>Ficha PNCQ</button>
+                    <button id="cqSet" hidden>Novo conjunto</button>
+                    <button id="cqGroup">Rodada conjunta</button>
+                    <button id="cqPrint">Imprimir</button>
+                    <button id="cqImport">Importar CSV</button>
+                    <button id="cqExport">Exportar CSV</button>
+                    <button class="primary" id="cqCreate"></button>
+                  </div>
+                </div>
+                <div id="cqContent" aria-live="polite"></div>
+                <dialog id="cqDialog" class="hx-dialog" aria-labelledby="cqHeading">
+                  <form id="cqForm">
+                    <div class="split"><h2 id="cqHeading"></h2><button type="button" id="cqClose">Fechar</button></div>
+                    <p id="cqScope"></p>
+                    <div id="cqFields"></div>
+                    <p id="cqError" role="alert"></p>
+                    <div class="lab-actions"><button id="cqSave" class="primary">Salvar</button></div>
+                  </form>
+                </dialog>
+              </section>
+              <div id="documentsWork">
+              <div id="nativeStats"></div>
+              <section class="hx-panel">
+                <div class="split">
+                  <h2 id="nativeTitle"></h2>
+                  <div id="stockTools" hidden>
+                    <label><input type="checkbox" id="stockGroup"> Agrupar por reagente</label>
+                    <small id="stockCount" role="status"></small>
+                    <button id="stockCsv" disabled>Exportar CSV</button>
+                  </div>
+                </div>
+                <div class="native-filters">
+                  <label>Buscar<input id="nativeSearch" type="search" maxlength="100"></label>
+                  <label id="stockCategoryLabel" hidden>Categoria<select id="stockCategory"></select></label>
+                  <label>Situação<select id="nativeFilter"></select></label>
+                </div>
+                <div id="nativeList"></div>
+              </section>
+              </div>
+              <dialog id="nativeDialog" class="hx-dialog" aria-labelledby="actionHeading">
+                <form id="nativeForm">
+                  <div class="split"><h2 id="actionHeading"></h2><button type="button" id="closeNative">Fechar</button></div>
+                  <p id="actionContext"></p>
+                  <div id="nativeFields"></div>
+                  <p role="alert" id="nativeError"></p>
+                  <div class="lab-actions"><button class="primary" id="commitNative">Salvar</button></div>
+                </form>
+              </dialog>
+            </section>
+            <div id="routines" class="hx-panel" hidden>
+                <div id="tempRow" hidden>
+                  <div class="split">
+                    <div><h3>Controle de temperatura</h3><p>Registros da unidade · Mês atual</p></div>
+                    <div class="lab-actions">
+                      <button id="showTemperature">Consultar temperaturas</button>
+                      <button id="newReading" class="primary">Registrar medição</button>
+                    </div>
+                  </div>
+                  <p id="labNotice" role="status"></p>
+                  <form id="writeLab" hidden>
+                    <div class="split"><h4 id="labTitle">Registrar medição</h4><button type="button" id="changeLabForm">Novo ponto</button></div>
+                    <label id="pointLabel">Ponto de monitoramento<select id="point" required></select></label>
+                    <fieldset id="newPoint" hidden disabled>
+                      <label>Nome do ponto<input id="pointName" required maxlength="100" placeholder="Ex. Geladeira da sede"></label>
+                      <div class="lab-fields">
+                        <label>Código<input id="pointCode" required maxlength="50" pattern="[A-Za-z0-9_\-]+" placeholder="Ex. GEL-01"></label>
+                        <label>Categoria<select id="category"><option value="GELADEIRA">Geladeira</option><option value="FREEZER">Freezer</option><option value="AMBIENTE">Ambiente</option></select></label>
+                      </div>
+                    </fieldset>
+                    <div class="lab-fields">
+                      <label>Mínima (°C)<input id="low" type="number" step="0.01" min="-999.99" max="999.99" required></label>
+                      <label>Máxima (°C)<input id="high" type="number" step="0.01" min="-999.99" max="999.99" required></label>
+                    </div>
+                    <small id="labHint"></small>
+                    <div class="lab-actions">
+                      <button type="button" id="cancelLab">Cancelar</button>
+                      <button id="saveLab" class="primary">Salvar medição</button>
+                    </div>
+                  </form>
+                  <section id="temperature" aria-live="polite" hidden></section>
+                  <div class="lab-actions" id="exports" hidden>
+                    <button data-format="csv">Baixar CSV</button><button data-format="pdf">Baixar PDF</button>
+                  </div>
+                </div>
+                <div id="cobasRow" hidden>
+                  <div class="split"><div><h3>Conferência do lote</h3><p>Dados fictícios do coletor</p></div>
+                  <button id="showCobas">Consultar ensaio do COBAS MIRA</button></div>
+                  <section id="cobas" hidden aria-live="polite"></section>
+                </div>
+            </div>
+            <section id="catalog" hidden>
+            <div class="hx-panel split"><div><h2>Rotinas autorizadas</h2><p>As rotinas disponíveis nesta unidade aparecem no menu lateral.</p></div></div>
+            <ul class="hx-panel" id="modules"></ul>
+            <div id="teamPermissions"></div>
+            <details class="hx-panel" id="labLinks" hidden>
+              <summary>LabBio de ensaio · login separado</summary>
+              <p>Acesso opcional à interface anterior para comparar rotinas. A sessão dessa cópia é independente.</p>
+              <a id="temperatureLab" hidden target="_blank" rel="noopener noreferrer">Hexxon Labs · Temperatura</a>
+              <a id="labBio" hidden target="_blank" rel="noopener noreferrer">Abrir LabBio local</a>
+            </details>
+            </section>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,62 @@
+package br.com.hexxon.admin;
+
+import jakarta.servlet.DispatcherType;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.ProviderManager;
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
+
+@Configuration
+class PortalSeguranca {
+    @Bean
+    @Order(1)
+    SecurityFilterChain portal(HttpSecurity http, PortalCliente cliente, PasswordEncoder encoder,
+                              org.springframework.jdbc.core.simple.JdbcClient db,
+                              @Value("${hexxon.host:127.0.0.1}") String host) throws Exception {
+        var provider = new DaoAuthenticationProvider(cliente::autenticar);
+        provider.setPasswordEncoder(encoder);
+        var repositorio = new HttpSessionSecurityContextRepository();
+        repositorio.setSpringSecurityContextKey("HEXXON_PORTAL_CONTEXT");
+        var csrf = new HttpSessionCsrfTokenRepository();
+        csrf.setSessionAttributeName("HEXXON_PORTAL_CSRF");
+
+        http.securityMatcher("/portal", "/portal/**", "/labs", "/labs/**")
+            .authenticationManager(new ProviderManager(provider))
+            .securityContext(c -> c.securityContextRepository(repositorio))
+            .requestCache(c -> c.disable())
+            .csrf(c -> c.csrfTokenRepository(csrf))
+            .addFilterBefore(new Seguranca.Sessao(db, host), UsernamePasswordAuthenticationFilter.class)
+            .headers(h -> h.contentSecurityPolicy(c -> c.policyDirectives(
+                "default-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")))
+            .authorizeHttpRequests(a -> a
+                .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                .requestMatchers(HttpMethod.GET,"/labs","/labs/","/labs/temperatura","/labs/cobas","/labs/acessos","/labs/qualidade","/labs/reagentes","/labs/equipamentos","/portal","/portal/","/portal/index.html",
+                    "/portal/labs.js","/portal/rotinas.js","/portal/estoque.js","/portal/qualidade.js","/portal/portal.js","/portal/portal.css","/portal/biodiagnostico.svg","/portal/api/sessao").permitAll()
+                .requestMatchers(HttpMethod.POST,"/portal/api/aceitar").permitAll()
+                .requestMatchers(HttpMethod.GET,"/portal/api/contextos/**","/portal/api/contextos").hasAuthority("CLIENTE")
+                .requestMatchers(HttpMethod.POST,"/portal/api/contextos/*/produtos/labs/rotinas/*","/portal/api/contextos/*/produtos/labs/cq/*","/portal/api/contextos/*/produtos/labs/pontos",
+                    "/portal/api/contextos/*/produtos/labs/temperaturas").hasAuthority("CLIENTE")
+                .anyRequest().denyAll())
+            .formLogin(f -> f.loginPage("/portal/").loginProcessingUrl("/portal/api/login")
+                .successHandler((req,res,auth) -> res.setStatus(204))
+                .failureHandler((req,res,ex) -> Seguranca.erro(res,401,"Confira o e-mail, a senha e o vínculo.")))
+            .logout(l -> l.logoutUrl("/portal/api/sair").invalidateHttpSession(false)
+                .addLogoutHandler((req,res,auth) -> {
+                    var sessao = req.getSession(false);
+                    if (sessao!=null) sessao.removeAttribute("HEXXON_PORTAL_CONTEXT");
+                }).logoutSuccessHandler((req,res,auth) -> res.setStatus(204)))
+            .exceptionHandling(e -> e
+                .authenticationEntryPoint((req,res,ex) -> Seguranca.erro(res,401,"Entre no portal para continuar."))
+                .accessDeniedHandler((req,res,ex) -> Seguranca.erro(res,403,"Acesso negado. Atualize a página.")));
+        return http.build();
+    }
+}

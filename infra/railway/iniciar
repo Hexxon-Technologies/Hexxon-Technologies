@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+unset HX_OWNER_PASSWORD HX_DB_USER
+test "${RAILWAY_ENVIRONMENT_NAME:?}" = homologacao
+test "${RAILWAY_ENVIRONMENT_ID:?}" = "${HX_ENVIRONMENT_ID:?}"
+test "${HX_ENV:?}" = homologacao
+case "${HX_DB_HOST:?}" in *.railway.internal) ;; *) exit 1 ;; esac
+test "${HX_DB_NAME:?}" = railway
+test -z "${HX_LABBIO_ENSAIO_URL:-}${HX_COBAS_ENSAIO_ARQUIVO:-}${HX_LABS_PORT:-}${HX_PORTAL_LABS:-}"
+exec java -XX:MaxRAMPercentage=60 -Duser.timezone=America/Sao_Paulo -jar /opt/hexxon/app.jar --spring.profiles.active=railway

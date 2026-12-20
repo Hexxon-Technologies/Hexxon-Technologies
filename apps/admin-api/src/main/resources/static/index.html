@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Administração · Hexxon Technologies</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="painel.css">
+  <script defer src="hx-page.js"></script>
+  <script defer src="painel.js"></script>
+  <script defer src="organizacao.js"></script>
+  <script defer src="executivo.js"></script>
+  <script defer src="acesso.js"></script>
+</head>
+<body class="hx-admin">
+  <div class="demo"><div class="wrap split"><span>Ambiente de teste · Dados fictícios</span><span id="environment">Conectando…</span></div></div>
+  <aside id="adminRail" hidden>
+    <div class="split">
+      <div class="admin-logo"><svg viewBox="0 0 40 40" width="37" aria-hidden="true"><path fill="currentColor" d="M1 11 18 1v14L1 25zm38 18L22 39V25l17-10zM1 30l38-22v5L1 35z"/></svg>hexxon</div>
+      <button type="button" id="hideMenu" aria-label="Fechar menu">×</button>
+    </div>
+    <p>Administração</p>
+    <nav id="accessNav" class="hx-nav" aria-label="Administração" hidden>
+      <button data-office="overview" hidden><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg><span>Visão geral</span></button>
+      <button id="clientsNav"><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V5l11-2v18M3 21h18V9h-7M7 9h3M7 13h3M7 17h3"/></svg>Clientes</button>
+      <button data-office="products" hidden><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l9-4 9 4-9 4z M3 12l9 4 9-4 M3 17l9 4 9-4"/></svg><span>Produtos e módulos</span></button>
+      <button data-office="commercial" hidden><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z M8 8h8 M8 12h8 M8 16h4"/></svg><span>Contratos e receita</span></button>
+      <button data-office="onboarding" hidden><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h4v4H3z M3 15h4v4H3z M11 7h10 M11 17h10"/></svg><span>Implantações</span></button>
+      <button data-office="domains" hidden><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a10 10 0 1 0 .01 0 M2 12h20 M12 2q-9 10 0 20 9-10 0-20"/></svg><span>Marcas e domínios</span></button>
+      <button data-office="notifications" hidden><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17h16l-2-4V9a6 6 0 0 0-12 0v4z M10 20q2 3 4 0"/></svg><span>Notificações</span></button>
+      <button id="teamNav"><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4a3.5 3.5 0 1 0 .01 0 M2 20a7 6 0 0 1 14 0 M16 5a3 3 0 1 1 0 6 M17 14q5 1 5 6"/></svg>Equipe</button>
+      <button data-office="settings" hidden><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h6m4 0h8 M3 17h11m4 0h3 M9 3h4v6H9z M14 14h4v6h-4z"/></svg><span>Configurações</span></button>
+      <button id="accountNav"><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a4 4 0 1 0 .01 0 M4 21a8 7 0 0 1 16 0"/></svg>Minha conta</button>
+      <a href="/portal/"><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6 M20 4 10 14 M10 5H4v15h15v-6"/></svg>Portal do cliente</a>
+      <div class="admin-profile">
+        <span id="userInitial" aria-hidden="true"></span>
+        <div><strong id="userNameLabel"></strong><small id="userRole"></small></div>
+        <button id="logout" aria-label="Sair" title="Sair"><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4H4v16h6 M9 12h12 M16 7l5 5-5 5"/></svg></button>
+      </div>
+    </nav>
+  </aside>
+  <div id="shade" hidden></div>
+  <div id="adminContent">
+  <header class="wrap split" id="guestHeader">
+    <div class="identity"><b>hexxon</b><span>Administração</span></div>
+    <a href="/portal/">Portal do cliente</a>
+  </header>
+  <header id="contextBar" hidden>
+    <button id="showMenu" aria-label="Abrir menu" aria-expanded="false" aria-controls="adminRail"><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18 M3 12h18 M3 18h18"/></svg></button>
+    <span>Administração</span><span aria-hidden="true">/</span><strong id="pageTitle"></strong>
+    <span id="localStatus">Dados fictícios</span>
+    <button id="density" aria-label="Compacto" aria-pressed="false" title="Alternar densidade das listas"><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v6m-3-3 3 3 3-3M4 12h16M12 22v-6m-3 3 3-3 3 3"/></svg><span>Compacto</span></button>
+  </header>
+  <main class="wrap" id="gate" hidden>
+    <div class="welcome">
+      <div><span class="eyebrow">Hexxon Technologies</span><h1>Administração</h1><p>Gestão de clientes e acessos da equipe Hexxon.</p></div>
+      <svg viewBox="0 0 440 230" aria-hidden="true" fill="none">
+        <g stroke="currentColor" stroke-width="1.4">
+          <path id="arc" d="M-10 214H65Q114 214 148 163L212 67Q246 16 295 16H452"/>
+          <use href="#arc" y="9"/><use href="#arc" y="18"/><use href="#arc" y="27"/>
+          <use href="#arc" y="36"/><use href="#arc" y="45"/><use href="#arc" y="54"/>
+          <use href="#arc" y="63"/><use href="#arc" y="72"/><use href="#arc" y="81"/>
+          <use href="#arc" y="90"/><use href="#arc" y="99"/><use href="#arc" y="108"/>
+        </g>
+        <g stroke="#b8a3db" stroke-width="1.4" transform="translate(0 230) scale(1 -1)">
+          <use href="#arc"/><use href="#arc" y="9"/><use href="#arc" y="18"/><use href="#arc" y="27"/>
+          <use href="#arc" y="36"/><use href="#arc" y="45"/><use href="#arc" y="54"/>
+          <use href="#arc" y="63"/><use href="#arc" y="72"/><use href="#arc" y="81"/>
+          <use href="#arc" y="90"/><use href="#arc" y="99"/><use href="#arc" y="108"/>
+        </g>
+      </svg>
+    </div>
+    <form id="loginForm">
+      <h2 id="gateTitle">Entrar no painel</h2>
+      <p id="gateHint">Use sua conta da equipe Hexxon.</p>
+      <fieldset id="initial" hidden disabled>
+        <label>Código de configuração<input id="setupCode" type="password" required autocomplete="off" maxlength="100"></label>
+        <label>Seu nome<input id="setupName" required maxlength="100" autocomplete="name"></label>
+      </fieldset>
+      <label>E-mail<input id="loginEmail" type="email" required maxlength="254" autocomplete="username" placeholder="nome@empresa.example"></label>
+      <label>Senha<input id="loginPassword" type="password" required maxlength="128" autocomplete="current-password"></label>
+      <label id="confirmLabel" hidden>Confirme a senha<input id="setupConfirm" type="password" required disabled maxlength="128" autocomplete="new-password"></label>
+      <div role="alert" id="loginError"></div>
+      <button class="primary" id="enter">Entrar</button>
+    </form>
+  </main>
+  <div class="wrap" role="alert" id="accessError"></div>
+  <main class="wrap" id="office" hidden>
+    <div class="split headline">
+      <div><h1 tabindex="-1" id="officeTitle"></h1><p id="officeSubtitle"></p></div>
+      <div class="hx-group">
+        <button id="officeRefresh">Atualizar</button>
+        <button class="primary" id="officeNew" hidden><span aria-hidden="true">＋</span>Novo cliente</button>
+      </div>
+    </div>
+    <div id="officeError" role="alert"></div>
+    <div id="officeBody"></div>
+  </main>
+  <main id="team" class="wrap" hidden>
+    <div class="split headline">
+      <div><h1>Equipe</h1><p>Acesso ao painel interno da Hexxon.</p></div>
+      <button class="primary" id="addUser">Novo usuário</button>
+    </div>
+    <div class="team-filter split">
+      <input type="search" id="teamQuery" aria-label="Buscar na equipe" placeholder="Buscar por nome, e-mail ou perfil">
+      <small id="teamCount" role="status"></small>
+    </div>
+    <div class="directory" id="members"></div>
+    <details class="audit"><summary>Histórico de acessos e alterações</summary><p>Últimos 50 eventos · horário local</p><div id="events"></div></details>
+  </main>
+  <main class="wrap" id="account" hidden>
+    <div class="headline"><h1>Minha conta</h1><p id="who"></p></div>
+    <form id="passwordForm" class="directory">
+      <h2>Alterar senha</h2><p id="passwordHint"></p>
+      <label>Senha atual<input type="password" required id="oldPassword" maxlength="128" autocomplete="current-password"></label>
+      <label>Nova senha<input type="password" required id="newPassword" minlength="15" maxlength="128" autocomplete="new-password"><small>De 15 a 128 caracteres.</small></label>
+      <label>Confirme a nova senha<input type="password" required id="repeatPassword" maxlength="128" autocomplete="new-password"></label>
+      <div role="alert" id="passwordError"></div><button class="primary">Salvar nova senha</button>
+    </form>
+  </main>
+  <dialog class="hx-dialog" id="person" aria-labelledby="personTitle">
+    <div class="split title"><h2 id="personTitle"></h2><button id="dismiss" aria-label="Fechar equipe">×</button></div>
+    <form id="userForm">
+      <label>Nome<input id="userName" maxlength="100" required autocomplete="off"></label>
+      <label>E-mail<input id="userEmail" type="email" maxlength="254" required autocomplete="off"></label>
+      <label>Perfil<select id="profile"><option value="CONSULTA">Consulta</option><option value="COMERCIAL">Comercial</option><option value="ADMIN">Administração</option></select></label>
+      <p id="rights"></p>
+      <label class="check" id="activeLabel"><input id="active" type="checkbox"> Conta ativa</label>
+      <p id="userHint"></p>
+      <div role="alert" id="userError"></div>
+      <div class="actions split"><button type="button" id="resetPass">Gerar senha temporária</button><button id="saveUser" class="primary">Criar usuário</button></div>
+    </form>
+    <div id="credential" hidden>
+      <p id="credentialHint"></p><code id="temp"></code>
+      <p>Esta senha aparece uma única vez. Entregue-a em um canal privado. A troca será obrigatória ao entrar.</p>
+      <button id="done" class="primary">Concluir</button>
+    </div>
+  </dialog>
+  <main class="wrap" id="customers" hidden>
+    <div class="split headline">
+      <div><h1>Clientes</h1><p>Organizações e profissionais atendidos pela Hexxon.</p></div>
+      <div class="split"><button type="button" id="reload">Atualizar</button><button class="primary" id="new" disabled><span aria-hidden="true">＋</span> Novo cliente</button></div>
+    </div>
+    <div class="metrics">
+      <div><span>Clientes cadastrados</span><strong id="total">—</strong><small>Inclui projetos avulsos</small></div>
+      <div><span>Implantações pendentes</span><strong id="pending">—</strong><small>Hexxon Labs</small></div>
+      <div><span>Receita mensal vigente</span><strong id="income">—</strong><small>Assinaturas e manutenção ativa</small></div>
+    </div>
+    <div role="alert" id="notice"></div>
+    <section class="directory" aria-label="Clientes cadastrados">
+    <div class="split filters">
+      <nav aria-label="Filtrar clientes">
+        <button data-view="all" aria-pressed="true">Todos</button>
+        <button data-view="pending" aria-pressed="false">Implantação pendente</button>
+        <button data-view="project" aria-pressed="false">Projetos avulsos</button>
+      </nav>
+      <div class="client-tools">
+      <input id="search" type="search" placeholder="Buscar cliente ou responsável" aria-label="Buscar cliente ou responsável">
+      <select id="sortClients" aria-label="Ordenar clientes">
+        <option value="nome:1">Nome A–Z</option>
+        <option value="nome:-1">Nome Z–A</option>
+        <option value="mensalidadeCentavos:-1">Maior mensalidade</option>
+        <option value="mensalidadeCentavos:1">Menor mensalidade</option>
+      </select>
+      </div>
+    </div>
+      <div class="entry labels" aria-hidden="true"><span>Cliente</span><span>Contratação</span><span>Assinatura</span><span>Mensal vigente</span><span></span></div>
+      <div id="rows" aria-busy="false"></div>
+      <div id="clientPages" class="split" hidden>
+        <button id="previousClients">Anterior</button>
+        <span id="pageNumber" aria-live="polite"></span>
+        <button id="nextClients">Próxima</button>
+      </div>
+    </section>
+    <footer class="split"><span id="counter" role="status"></span><span>Sem cobranças ou envios externos.</span></footer>
+  </main>
+  <main class="wrap" id="organization" hidden>
+    <div class="org-top">
+      <button type="button" id="orgBack">← Clientes</button>
+      <div class="split">
+        <span class="org-rev" id="orgRevision">Revisão #1</span>
+        <button type="button" id="orgReload">Atualizar ficha</button>
+      </div>
+    </div>
+    <div class="split headline org-head">
+      <div class="client" id="orgHero"></div>
+      <div class="org-head-meta">
+        <span class="pill" id="orgStatus"></span>
+        <strong id="orgIncome"></strong>
+      </div>
+    </div>
+    <div role="alert" id="orgError"></div>
+    <div role="status" id="orgNotice" class="org-notice"></div>
+    <p id="orgReadOnly" class="org-readonly" hidden>Modo somente leitura · perfil Consulta.</p>
+    <nav class="org-tabs" aria-label="Seções da organização">
+      <button type="button" data-org-tab="cadastro" aria-pressed="true">Cadastro</button>
+      <button type="button" data-org-tab="identidade" aria-pressed="false">Identidade visual</button>
+      <button type="button" data-org-tab="unidades" aria-pressed="false">Unidades</button>
+      <button type="button" data-org-tab="funcionarios" aria-pressed="false">Funcionários</button>
+      <button type="button" data-org-tab="contratos" aria-pressed="false">Produtos e contratos</button>
+      <button type="button" data-org-tab="permissoes" aria-pressed="false">Permissões e histórico</button>
+    </nav>
+    <section id="orgPanel" class="org-panel" aria-live="polite"></section>
+  </main>
+  </div>
+  <dialog class="hx-dialog" id="inviteDialog" aria-labelledby="inviteTitle">
+    <h2 id="inviteTitle">Convite para o portal</h2>
+    <p id="inviteDetails"></p>
+    <code id="inviteCode" class="invite-code"></code>
+    <p>O código vale por 24 horas e aparece apenas nesta tela. Entregue-o por um canal privado.</p>
+    <div class="actions split"><a href="/portal/" target="_blank" rel="noopener">Abrir portal</a><button type="button" id="inviteClose">Concluir</button></div>
+  </dialog>
+  <dialog class="hx-dialog" id="orgDialog" aria-labelledby="orgDialogTitle">
+    <div class="split title"><h2 id="orgDialogTitle"></h2><button id="orgDialogClose" type="button" aria-label="Fechar janela">×</button></div>
+    <form id="orgDialogForm" autocomplete="off">
+      <div id="orgDialogFields"></div>
+      <div role="alert" id="orgDialogError"></div>
+      <div class="hx-actions">
+        <button type="button" id="orgDialogCancel">Cancelar</button>
+        <button type="submit" class="primary" id="orgDialogSave">Salvar</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog class="hx-dialog" id="sheet" aria-labelledby="title">
+    <div class="split title"><h2 id="title"></h2><button id="close" aria-label="Fechar" type="button">×</button></div>
+    <div id="details"></div>
+    <form id="register" autocomplete="off">
+      <p id="progress"></p>
+      <fieldset id="identity">
+        <legend>Identidade do cliente</legend>
+        <label>Tipo de cliente<select name="tipo"><option value="empresa">Empresa</option><option value="autonomo">Profissional autônomo</option></select></label>
+        <label>Nome de exibição<input name="nome" required maxlength="100" placeholder="Exemplo Saúde"></label>
+        <div class="pair">
+          <label>Unidade<input name="unidade" required maxlength="100" value="Sede"></label>
+          <label>Responsável pelo acesso<input name="responsavel" required maxlength="100"></label>
+        </div>
+        <label>Endereço interno de teste<input name="endereco" required maxlength="39" placeholder="exemplo-saude" spellcheck="false" autocapitalize="none"><small id="domain">Apenas letras minúsculas sem acentos, números e hífens.</small></label>
+        <label class="color"><input type="color" name="cor" value="#542f83"> Cor da marca <span id="swatch"></span></label>
+        <p>Use dados inventados. O responsável terá um vínculo administrativo simulado.</p>
+      </fieldset>
+      <fieldset id="contract" hidden disabled>
+        <legend>Contratação</legend>
+        <p>Escolha o sistema, um projeto avulso ou os dois.</p>
+        <label class="check"><input type="checkbox" name="labs"> Incluir Hexxon Labs</label>
+        <fieldset id="system" hidden disabled>
+          <label>Plano<select name="plano"><option value="mensalidade">Mensalidade</option><option value="parceria">Parceria gratuita</option><option value="teste">Teste gratuito</option></select></label>
+          <label id="subscription">Mensalidade do Labs (R$)<input type="number" name="mensalidade" step="0.01" min="0.01" max="1000000" required inputmode="decimal"></label>
+        </fieldset>
+        <label>Projeto avulso<select name="projeto"><option value="">Sem projeto</option><option value="site">Site personalizado</option><option value="software">Software sob medida</option></select></label>
+        <fieldset class="pair" id="project" hidden disabled>
+          <label>Criação única (R$)<input name="criacao" type="number" step="0.01" min="0" max="1000000" required inputmode="decimal" value="0"></label>
+          <label>Manutenção mensal (R$)<input name="manutencao" type="number" step="0.01" min="0" max="1000000" required inputmode="decimal" value="0"></label>
+        </fieldset>
+        <p id="site-note" hidden>O valor da manutenção inclui a gestão do domínio e da hospedagem pela Hexxon.</p>
+      </fieldset>
+      <div id="review" hidden></div>
+      <div id="error" role="alert"></div>
+      <div class="hx-actions"><button id="back" type="button">Cancelar</button><button type="submit" class="primary" id="submit">Continuar</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

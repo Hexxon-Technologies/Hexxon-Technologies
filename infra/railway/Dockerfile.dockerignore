@@ -1,0 +1,9 @@
+**
+!apps/admin-api/pom.xml
+!apps/admin-api/src/**
+!infra/postgres/migrations/*.sql
+!infra/postgres/testes/perfil.sql
+!infra/railway/iniciar
+!infra/railway/migrar
+**/.DS_Store
+**/.env*

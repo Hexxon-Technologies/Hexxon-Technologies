@@ -1,0 +1,42 @@
+GRANT USAGE ON SCHEMA admin TO hx_cadastro;
+GRANT SELECT ON admin.resumo_empresa,admin.painel,admin.pedido_cadastro,admin.organizacao,
+    admin.marca,admin.identidade_visual,admin.dominio,admin.unidade,
+    admin.pessoa,admin.vinculo,admin.produto,admin.assinatura,
+    admin.produto_contratado,admin.implantacao,admin.modulo_organizacao,
+    admin.projeto_avulso,admin.permissao_organizacao,admin.evento TO hx_cadastro;
+GRANT INSERT ON admin.pedido_cadastro,admin.organizacao,admin.unidade,admin.pessoa,
+    admin.vinculo,admin.marca,admin.identidade_visual,admin.dominio,admin.assinatura,
+    admin.produto_contratado,admin.implantacao,admin.modulo_organizacao,
+    admin.projeto_avulso,admin.permissao_organizacao,admin.evento TO hx_cadastro;
+GRANT UPDATE (nome,tipo,documento,contato_email,observacoes,revisao) ON admin.organizacao TO hx_cadastro;
+GRANT UPDATE (titulo,cor) ON admin.marca TO hx_cadastro;
+GRANT UPDATE (cor_secundaria,tema,sigla,subtitulo,portal_resultados) ON admin.identidade_visual TO hx_cadastro;
+GRANT UPDATE (nome,verificado_em) ON admin.dominio TO hx_cadastro;
+GRANT DELETE ON admin.dominio TO hx_cadastro;
+GRANT UPDATE (nome,cidade,principal,ativa) ON admin.unidade TO hx_cadastro;
+GRANT UPDATE (nome) ON admin.pessoa TO hx_cadastro;
+GRANT UPDATE (unidade_id,papel,cargo,ativo,convite) ON admin.vinculo TO hx_cadastro;
+GRANT UPDATE (plano,situacao,mensalidade_centavos) ON admin.assinatura TO hx_cadastro;
+GRANT UPDATE (situacao) ON admin.implantacao TO hx_cadastro;
+GRANT UPDATE (habilitado,atualizado_em) ON admin.modulo_organizacao TO hx_cadastro;
+GRANT UPDATE (tipo,criacao_centavos,manutencao_centavos,manutencao_ativa) ON admin.projeto_avulso TO hx_cadastro;
+GRANT UPDATE (permitido) ON admin.permissao_organizacao TO hx_cadastro;
+GRANT SELECT, INSERT ON admin.operador,admin.historico_acesso TO hx_cadastro;
+GRANT UPDATE (perfil,ativo,senha_hash,temporaria_ate,versao) ON admin.operador TO hx_cadastro;
+GRANT SELECT, INSERT ON admin.conta_cliente TO hx_cadastro;
+GRANT SELECT, INSERT, DELETE ON admin.convite_cliente TO hx_cadastro;
+GRANT UPDATE (resumo,expira_em) ON admin.convite_cliente TO hx_cadastro;
+GRANT UPDATE (portal_aceito_em) ON admin.vinculo TO hx_cadastro;
+GRANT SELECT, INSERT ON admin.leitura_evento TO hx_cadastro;
+GRANT SELECT ON admin.preferencia_painel TO hx_cadastro;
+GRANT UPDATE (pagina,compacto,revisao,atualizado_por,atualizado_em) ON admin.preferencia_painel TO hx_cadastro;
+GRANT USAGE ON SCHEMA labs TO hx_cadastro;
+GRANT SELECT, INSERT ON labs.registro, labs.movimento TO hx_cadastro;
+GRANT UPDATE (prazo,saldo,revisao,encerrado,nome,codigo,em_uso,fabricante,categoria,
+    temperatura,localizacao,fornecedor,recebimento,abertura) ON labs.registro TO hx_cadastro;
+GRANT SELECT, INSERT ON labs.cq_referencia, labs.cq_leitura, labs.cq_comparativo TO hx_cadastro;
+GRANT SELECT, INSERT ON labs.cq_sedimento, labs.cq_relatorio TO hx_cadastro;
+GRANT SELECT, INSERT ON labs.cq_evento TO hx_cadastro;
+GRANT SELECT, INSERT ON labs.cq_exame TO hx_cadastro;
+GRANT UPDATE (ativo,revisao,vinculo_id,atualizado_em) ON labs.cq_exame TO hx_cadastro;
+GRANT SELECT, INSERT ON labs.cq_importacao TO hx_cadastro;

@@ -1,0 +1,68 @@
+#!/bin/bash
+# Executar somente no pre-deploy, com o Postgres dedicado à homologação.
+set -euo pipefail
+cd "$(dirname "$0")"
+if [[ ${RAILWAY_ENVIRONMENT_NAME:-} != homologacao || ${HX_ENV:-} != homologacao ||
+      ${RAILWAY_ENVIRONMENT_ID:-} != "${HX_ENVIRONMENT_ID:?}" ||
+      ${HX_DB_HOST:-} != *.railway.internal || ${HX_DB_NAME:-} != railway ||
+      ${HX_DB_USER:-} != postgres || ! ${HX_APP_PASSWORD:-} =~ ^[a-zA-Z0-9_-]{40,128}$ ]]; then
+  echo 'Confira a identificação da homologação, o banco privado e a senha do papel da aplicação.' >&2
+  exit 1
+fi
+export PGHOST="$HX_DB_HOST" PGPORT=5432 PGUSER="$HX_DB_USER" PGDATABASE="$HX_DB_NAME"
+export PGPASSWORD="${HX_OWNER_PASSWORD:?}" PGCONNECT_TIMEOUT=5 PGSSLMODE=require
+for i in {1..24}; do
+  if pg_isready -q -t 2; then break; fi
+  sleep 2
+done
+# Um único processo psql, transação e trava para todo o conjunto.
+programa=$(mktemp)
+trap 'rm -f "$programa"' EXIT
+{
+  cat <<'SQL'
+SET LOCAL lock_timeout='15s';
+SET LOCAL statement_timeout='90s';
+SELECT pg_advisory_xact_lock(85407290);
+CREATE TABLE IF NOT EXISTS public.hx_versao (nome text PRIMARY KEY, resumo text NOT NULL);
+CREATE TEMP TABLE hx_manifesto (nome text PRIMARY KEY, resumo text NOT NULL) ON COMMIT DROP;
+SQL
+  for arquivo in migrations/V*.sql; do
+    nome=${arquivo##*/}
+    [[ $nome =~ ^V[0-9]+__[a-zA-Z0-9_]+\.sql$ ]] || exit 1
+    hash=$(sha256sum "$arquivo" | cut -d' ' -f1)
+    echo "INSERT INTO hx_manifesto VALUES ('$nome','$hash');"
+  done
+  cat <<'SQL'
+DO $$
+BEGIN
+  IF EXISTS (SELECT FROM public.hx_versao v LEFT JOIN hx_manifesto m ON m.nome=v.nome
+             WHERE m.resumo IS DISTINCT FROM v.resumo) THEN
+    RAISE EXCEPTION 'Migração aplicada foi alterada ou removida.';
+  END IF;
+END $$;
+SQL
+  for arquivo in migrations/V*.sql; do
+    nome=${arquivo##*/}
+    echo "SELECT NOT EXISTS (SELECT FROM public.hx_versao WHERE nome='$nome') AS aplicar \gset"
+    echo '\if :aplicar'
+    echo "\echo Aplicando $nome"
+    echo "\i $arquivo"
+    echo "SET LOCAL search_path=public;"
+    echo "INSERT INTO public.hx_versao SELECT * FROM hx_manifesto WHERE nome='$nome';"
+    echo '\endif'
+  done
+  cat <<'SQL'
+INSERT INTO admin.produto(codigo,disponivel) VALUES ('labs',true),('clinic',false),('fisio',false),('hospitals',false)
+ON CONFLICT (codigo) DO NOTHING;
+SELECT NOT EXISTS(SELECT FROM pg_roles WHERE rolname='hx_cadastro') AS criar \gset
+\if :criar
+CREATE ROLE hx_cadastro LOGIN;
+\endif
+\getenv senha HX_APP_PASSWORD
+ALTER ROLE hx_cadastro LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'senha';
+\unset senha
+\i perfil.sql
+SQL
+} >"$programa"
+psql -X -q -w -v ON_ERROR_STOP=1 -1 -f "$programa"
+echo 'Migrações de homologação verificadas.'
