@@ -17,6 +17,7 @@ const orgRoleLabels = {
 const orgPermLabels = {
   gerir_equipe_unidades: 'Gerir equipe e unidades',
   configurar_marca_dominios: 'Configurar marca e domínios',
+  conciliar_estoque: 'Conferir e incorporar lotes importados',
   operar_qualidade_estoque: 'Operar estoque, equipamentos e temperatura',
   consultar_cq: 'Consultar controle de qualidade',
   registrar_cq: 'Registrar medições, referências e documentos',
@@ -676,7 +677,7 @@ function renderOrgPermissoes(panel) {
   const formEl = text(panel, 'form', '', 'org-card')
   text(formEl, 'h2', 'Permissões específicas da organização')
   text(formEl, 'p', 'Cada cliente define sua própria matriz por papel. O papel Administrador mantém sempre a gestão de equipe e unidades.')
-  text(formEl, 'p', 'A consulta ao controle de qualidade é necessária para as demais ações de CQ. Desmarcá-la suspende o acesso sem apagar as escolhas do papel.')
+  text(formEl, 'p', 'A consulta ao controle de qualidade é necessária para as demais ações de CQ. Desmarcá-la suspende o acesso sem apagar as escolhas do papel. Para conciliar lotes importados, habilite também a operação de estoque.')
   const grid = text(formEl, 'div', '', 'perm-grid')
   const boxes = []
   const lookup = new Map(o.permissoes.map(p => [p.papel + ':' + p.permissao, p.permitido]))
@@ -697,11 +698,13 @@ function renderOrgPermissoes(panel) {
       boxes.push(cb)
     }
     const read=roleCard.querySelector('[data-permissao="consultar_cq"]')
+    const stock=roleCard.querySelector('[data-permissao="operar_qualidade_estoque"]')
     const sync=()=>{
+      roleCard.querySelector('[data-permissao="conciliar_estoque"]').disabled=!editable || !stock.checked
       for (const item of roleCard.querySelectorAll('[data-permissao$="_cq"]'))
         if (item!==read) item.disabled=!editable || !read.checked
     }
-    read.onchange=sync
+    stock.onchange=read.onchange=sync
     sync()
   }
   const changed=()=>boxes.filter(cb=>cb.checked!==lookup.get(cb.dataset.papel+':'+cb.dataset.permissao))

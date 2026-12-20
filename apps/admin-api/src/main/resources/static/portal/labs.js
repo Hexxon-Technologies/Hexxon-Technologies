@@ -118,6 +118,9 @@ function renderDashboard({temperatura:t,cobas,falhaTemperatura,entrada,rotinas})
       const detail=appendText(line,'small',name==='reagentes'
         ? total+(total===1?' lote':' lotes')+' · '+late+(late===1?' vencido':' vencidos')
         : total+(total===1?' pendente':' pendentes')+' · '+late+' em atraso')
+      if (name==='reagentes' && rotinas.pendenciasEstoque) {
+        detail.append(' · '+rotinas.pendenciasEstoque+' para conferir')
+      }
       if (late) detail.className='late'
     }
   }

@@ -19,11 +19,15 @@ class RotinasLabs {
     record Item(UUID id,String nome,String codigo,LocalDate prazo,int saldo,boolean encerrado,long revisao,
                 int emUso,String fabricante,String categoria,String temperatura,String localizacao,
                 String fornecedor,LocalDate recebimento,LocalDate abertura) {}
-    record Movimento(Long revisao,String acao,int quantidade,LocalDate prazo,String nota,String autor,OffsetDateTime instante,
+    record Movimento(Long revisao,String acao,Integer quantidade,LocalDate prazo,String nota,String autor,OffsetDateTime instante,
                      LocalDate data,Integer saldo,Integer emUso,Long estornoDe,boolean estornavel,
                      String nome,String codigo,String fabricante,LocalDate abertura,String motivo,Integer antesFechadas,Integer antesAbertas) {}
-    record Pendencia(String nome,String codigo,String fabricante,String motivos) {}
-    record Lista(List<Unidade> unidades, UUID unidade, LocalDate hoje, List<Item> itens, List<String> acoesCQ,List<Pendencia> pendenciasEstoque) {}
+    record Pendencia(UUID origemId,String nome,String codigo,String fabricante,String motivos,
+                     String categoria,String temperatura,String localizacao,String fornecedor,
+                     LocalDate recebimento,LocalDate abertura,LocalDate prazo,Integer saldo,Integer emUso,
+                     boolean arquivado,String situacao,OffsetDateTime corte) {}
+    record Conferencia(UUID origem,boolean confirmar,Pedido lote) {}
+    record Lista(List<Unidade> unidades, UUID unidade, LocalDate hoje, List<Item> itens, List<String> acoesCQ,List<Pendencia> pendenciasEstoque,boolean podeConciliar,boolean consultaCQ) {}
     record Pedido(UUID envio,UUID unidade,UUID id,Long revisao,String acao,String nome,String codigo,
                   LocalDate prazo,Integer quantidade,String nota,Integer emUso,String fabricante,String categoria,
                   String temperatura,String localizacao,String fornecedor,LocalDate recebimento,LocalDate abertura,
@@ -69,7 +73,7 @@ class RotinasLabs {
         return contexto;
     }
 
-    private List<Unidade> unidades(PortalCliente.Contexto c) {
+    List<Unidade> unidades(PortalCliente.Contexto c) {
         return db.sql("""
             SELECT id,nome FROM admin.unidade WHERE organizacao_id=? AND ativa
             AND (?::uuid IS NULL OR id=?) ORDER BY principal DESC,nome
@@ -77,11 +81,11 @@ class RotinasLabs {
     }
 
     record Indicador(String rotina,long abertos,long atrasados) {}
-    record PainelUnidade(String unidade,List<Indicador> indicadores) {}
+    record PainelUnidade(String unidade,List<Indicador> indicadores,long pendenciasEstoque) {}
 
     PainelUnidade resumo(PortalProdutos.Entrada entrada) {
         var permitidas=unidades(entrada.contexto());
-        if (permitidas.isEmpty()) return new PainelUnidade("",List.of());
+        if (permitidas.isEmpty()) return new PainelUnidade("",List.of(),0);
         var unidade=permitidas.get(0);
         var indicadores=db.sql("""
             SELECT rotina,count(*) AS abertos,count(*) FILTER (WHERE prazo<?) AS atrasados
@@ -89,10 +93,13 @@ class RotinasLabs {
             """).params(LocalDate.now(),unidade.id(),entrada.contexto().organizacaoId())
             .query(Indicador.class).list().stream()
             .filter(i->entrada.modulos().contains(MODULOS.get(i.rotina()))).toList();
-        return new PainelUnidade(unidade.nome(),indicadores);
+        long pendentes=entrada.modulos().contains("estoque_reagentes") ? db.sql("""
+            SELECT count(*) FROM labs.pendencias_estoque WHERE organizacao_id=? AND unidade_id=?
+            """).params(entrada.contexto().organizacaoId(),unidade.id()).query(Long.class).single() : 0;
+        return new PainelUnidade(unidade.nome(),indicadores,pendentes);
     }
 
-    private void validarUnidade(List<Unidade> permitidas, UUID id) {
+    void validarUnidade(List<Unidade> permitidas, UUID id) {
         if (id==null || permitidas.stream().noneMatch(u->u.id().equals(id)))
             throw new Falha(FORBIDDEN,"Unidade indisponível.");
     }
@@ -107,10 +114,12 @@ class RotinasLabs {
         var itens=db.sql(ITENS+" ORDER BY encerrado,prazo,nome,id").params(c.organizacaoId(),unidade,rotina).query(Item.class).list();
         var acoes=area.permissoes().stream().filter(p->p.endsWith("_cq")).toList();
         List<Pendencia> pendencias=rotina.equals("reagentes") ? db.sql("""
-            SELECT nome,codigo,fabricante,motivos FROM labs.pendencias_estoque
-            WHERE organizacao_id=? AND unidade_id=? ORDER BY nome,codigo
+            SELECT * FROM labs.pendencias_estoque
+            WHERE organizacao_id=? AND unidade_id=? ORDER BY arquivado,nome,codigo,origem_id
             """).params(c.organizacaoId(),unidade).query(Pendencia.class).list() : List.of();
-        return new Lista(permitidas,unidade,LocalDate.now(),itens,acoes,pendencias);
+        return new Lista(permitidas,unidade,LocalDate.now(),itens,acoes,pendencias,
+            area.permissoes().contains("conciliar_estoque"),area.modulosLabs().contains("controle_qualidade")
+            && area.permissoes().contains("consultar_cq"));
     }
 
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
@@ -119,13 +128,14 @@ class RotinasLabs {
         validarUnidade(unidades(c),unidade);
         Long alvo=rotina.equals("reagentes") ? estoque.ultimaReversivel(c.organizacaoId(),unidade,id) : null;
         return db.sql("""
-            SELECT m.revisao,m.acao,m.quantidade,m.prazo,m.nota,p.identidade AS autor,m.instante,
+            SELECT m.revisao,CASE WHEN ce.envio IS NOT NULL THEN 'conciliar' ELSE m.acao END acao,m.quantidade,m.prazo,m.nota,p.identidade AS autor,m.instante,
                    m.data,m.saldo,m.em_uso,m.estorno_de,
                    NOT r.encerrado AND m.revisao=coalesce(?::bigint,0) AS estornavel,
                    m.cadastro->>'nome' AS nome,m.cadastro->>'codigo' AS codigo,
                    m.cadastro->>'fabricante' AS fabricante,m.abertura,m.motivo,
                    NULL::int antes_fechadas,NULL::int antes_abertas
             FROM labs.movimento m JOIN labs.registro r ON r.id=m.registro_id
+            LEFT JOIN labs.conciliacao_estoque ce ON ce.envio=m.envio
             JOIN admin.vinculo v ON v.id=m.vinculo_id JOIN admin.pessoa p ON p.id=v.pessoa_id
             WHERE r.organizacao_id=? AND r.unidade_id=? AND r.rotina=? AND r.id=?
             UNION ALL
@@ -135,6 +145,42 @@ class RotinasLabs {
             WHERE organizacao_id=? AND unidade_id=? AND registro_id=? AND ?='reagentes'
             ORDER BY revisao DESC NULLS LAST,instante DESC
             """).params(alvo,c.organizacaoId(),unidade,rotina,id,c.organizacaoId(),unidade,id,rotina).query(Movimento.class).list();
+    }
+
+    @Transactional
+    public UUID conciliar(PortalCliente.Conta conta,UUID vinculo,Conferencia pedido) {
+        var area=areaPermitida(conta,vinculo,"reagentes");
+        if (!area.permissoes().contains("conciliar_estoque"))
+            throw new Falha(FORBIDDEN,"Seu perfil não pode conciliar estoque.");
+        var c=area.contexto();
+        var d=pedido.lote();
+        if (d==null || pedido.origem()==null || !pedido.confirmar() || !"criar".equals(d.acao())
+                || d.data()!=null || d.motivo()!=null)
+            throw new Falha(BAD_REQUEST,"Confirme a conferência do lote e dos dois saldos.");
+        validarUnidade(unidades(c),d.unidade());
+        String motivo=texto(d.nota(),240);
+        var origem=db.sql("""
+            SELECT * FROM labs.pendencias_estoque WHERE organizacao_id=? AND unidade_id=? AND origem_id=?
+            """).params(c.organizacaoId(),d.unidade(),pedido.origem()).query(Pendencia.class).optional()
+            .orElseThrow(()->new Falha(CONFLICT,"Pendência indisponível. Atualize a lista da unidade."));
+        if (d.emUso()!=null && d.emUso()>0 && d.abertura()==null)
+            throw new Falha(BAD_REQUEST,"Confira a data de abertura das unidades em uso.");
+        if ((origem.recebimento()!=null && d.recebimento()==null) ||
+            (origem.abertura()!=null && d.abertura()==null))
+            throw new Falha(BAD_REQUEST,"Corrija as datas originais sem apagar as informações.");
+        UUID id=registrar(conta,vinculo,"reagentes",d);
+        try {
+            db.sql("""
+                INSERT INTO labs.conciliacao_estoque(organizacao_id,unidade_id,origem_id,registro_id,envio,vinculo_id,justificativa)
+                VALUES(?,?,?,?,?,?,?)
+                """).params(c.organizacaoId(),d.unidade(),pedido.origem(),id,d.envio(),vinculo,motivo).update();
+        } catch (DuplicateKeyException e) {
+            throw new Falha(CONFLICT,"Lote já conciliado. Atualize a lista.");
+        }
+        if (origem.arquivado()) {
+            db.sql("UPDATE labs.registro SET encerrado=true WHERE id=?").param(id).update();
+        }
+        return id;
     }
 
     static String texto(String valor,int limite) {

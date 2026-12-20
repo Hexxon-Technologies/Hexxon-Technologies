@@ -120,3 +120,23 @@
 .hx-drawer dd { font-weight:600; margin:0 }
 @keyframes hx-slide {from{transform:translateX(32px);opacity:.4}}
 @media(prefers-reduced-motion:reduce){.hx-drawer[open]{animation:none}}
+
+/* Conferência de importações. Mesmo componente para os produtos e temas da plataforma. */
+.hx-review summary {cursor:pointer;font-weight:600;line-height:1.5;color:var(--hx-ink)}
+.hx-review summary::marker {color:var(--hx-accent)}
+.hx-review summary .hx-tag {margin-left:var(--hx-sm);vertical-align:middle}
+.hx-review[open] summary {margin-bottom:var(--hx-sm)}
+.hx-review .hx-row {padding-block:var(--hx-md);border-top:1px solid var(--hx-line)}
+.hx-review .hx-row:last-child {padding-bottom:0}
+.hx-review .hx-row>div:first-child {flex:1 1 240px;min-width:0}
+.hx-review .hx-field {margin-bottom:var(--hx-md)}
+.hx-review small {display:block;color:var(--hx-muted)}
+.hx-drawer .hx-notice {display:block;margin-block:var(--hx-md)}
+.hx-confirm {display:flex;align-items:start;gap:var(--hx-sm);cursor:pointer;font-weight:550;margin-block:var(--hx-md)}
+.hx-confirm input[type=checkbox] {width:20px;height:20px;flex:none;margin:0;accent-color:var(--hx-accent)}
+.hx-drawer .hx-actions {position:sticky;bottom:0;background:var(--hx-surface);padding-block:var(--hx-md)}
+.hx-drawer :is(input,textarea,select) {scroll-margin-block:100px}
+@media(max-width:560px) {
+  .hx-review .hx-group,.hx-drawer .hx-actions {width:100%}
+  .hx-drawer .hx-actions .hx-btn {flex:1 1 0;padding-inline:6px}
+}

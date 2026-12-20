@@ -213,6 +213,7 @@ function cqCancelled(root,rows) {
     cqAdd(info,'strong',localDate(a.data)+' · '+a.rodada+' · '+(a.observado || cqNumber(a.valor)))
     cqAdd(info,'small','Anulada por '+a.autor+' · '+cqTime(a.instante))
     cqAdd(info,'p','Motivo · '+a.motivo)
+    cqLotLink(info,a)
     cqButton(line,'Histórico',()=>cqEdit('history',item))
     if (a.grupo) cqButton(line,'Ver rodada',()=>cqOpenGroup(a.grupo))
   }
@@ -282,7 +283,7 @@ function cqRender() {
   cq('Set').hidden=!register || !['imunologia','uroanalise'].includes(cq('Area').value)
   cq('Create').hidden=!register || !creating && (!!ref.conjunto || !ref.ativo)
   cq('Create').textContent=creating?'+ Nova referência':'+ Nova medição'
-  cq('Create').onclick=()=>cqEdit(creating?'ref':'new')
+  cq('Create').onclick=()=>creating?cqEdit('ref'):cqPrepareEntry('new')
   cq('Import').hidden=!cqCan('importar') || creating || !!ref.conjunto || !ref.ativo
   cq('Group').hidden=!register || !refs.some(r=>r.ativo)
   cq('Print').hidden=cq('Export').hidden=!series?.resultados.length
@@ -362,7 +363,7 @@ function cqRender() {
       const info=cqAdd(line,'div','')
       cqAdd(info,'strong',localDate(a.data)+' · '+a.rodada)
       cqAdd(info,'small',a.autor+' · Versão '+a.revisao)
-      if (a.loteReagente) cqAdd(info,'small','Reagente · '+a.loteReagente)
+      cqLotLink(info,a)
       if (a.segundaLeitura!=null) cqAdd(info,'small','Leituras '+cqNumber(a.primeiraLeitura)+' e '+cqNumber(a.segundaLeitura)+' · '+a.segundoAutor)
       const number=cqAdd(line,'div','')
       cqAdd(number,'strong',a.observado || cqNumber(a.valor)+' '+ref.medida)
@@ -433,31 +434,140 @@ function cqField(host,name,title,type='text',value='',max=100,required=true) {
   return input
 }
 
+function cqLotPicker(current,host,date) {
+  if (!current.stock?.length) return
+  const lots=cqField(host,'reagente','Lote de reagente (opcional)','select','',0,false)
+  const hint=cqAdd(host,'small','')
+  hint.id='cqLotHint'
+  lots.setAttribute('aria-describedby',hint.id)
+  lots.parentElement.classList.add('hx-field')
+  function filter() {
+    const previous=lots.value
+    lots.replaceChildren(new Option('Sem vínculo de estoque',''))
+    for (const item of current.stock) {
+      if (!date.value || item.prazo<date.value || (item.recebimento && item.recebimento>date.value)) continue
+      const label=[item.nome,item.codigo,item.fabricante,'Val. '+localDate(item.prazo)].filter(Boolean).join(' · ')
+      lots.add(new Option(label,item.id,false,previous===item.id))
+    }
+    const invalid=previous && !lots.value
+    if (invalid) lots.add(new Option('Lote incompatível com a data',previous,false,true))
+    const warning='Escolha um lote válido ou confirme a opção sem vínculo.'
+    lots.setCustomValidity(invalid?warning:'')
+    lots.setAttribute('aria-invalid',invalid?'true':'false')
+    hint.textContent=invalid?warning:lots.options.length===1?'Nenhum lote disponível para esta data.':
+      'Vincular o lote mantém o saldo de estoque.'
+  }
+  lots.onchange=filter
+  date.addEventListener('change',filter)
+  filter()
+}
+
+function cqLotLink(host,record) {
+  if (!record.loteReagente) return
+  cqAdd(host,'small','Reagente · '+record.loteReagente)
+  if (!cqStockEnabled() || !record.reagenteId) return
+  cqButton(host,'Rastrear lote',()=>{
+    const current=cqState
+    const dialog=cq('Dialog')
+    const fields=cq('Fields')
+    cq('Heading').textContent='Rastreabilidade do lote'
+    cq('Scope').textContent=[byId('nativeUnit').selectedOptions[0].text,record.loteReagente].join(' · ')
+    cq('Save').hidden=true
+    cq('Close').disabled=false
+    cq('Form').onsubmit=event=>event.preventDefault()
+    cq('Error').textContent=''
+    fields.replaceChildren()
+    const panel=cqAdd(fields,'div','')
+    dialog.showModal()
+    cqTrace(panel,current.state,record.reagenteId,dialog,true)
+  }).className='hx-btn plain'
+}
+
+// O estoque mantém o painel original montado para não perder filtros, contexto ou foco de retorno.
+function cqRastrearLote(state,item,host) {
+  if (!state.consultaCQ) return
+  const line=cqAdd(host,'div','','hx-row')
+  const panel=cqAdd(host,'div','')
+  panel.id='stockCqTrace'
+  panel.hidden=true
+  const button=cqButton(line,'Medições de CQ',()=>{
+    panel.hidden=!panel.hidden
+    button.setAttribute('aria-expanded',String(!panel.hidden))
+    if (!panel.hidden) {
+      const content=cqAdd(panel,'div','')
+      cqTrace(content,state,item.id,nativeDialog,false)
+    } else panel.replaceChildren()
+  })
+  button.className='hx-btn plain'
+  button.setAttribute('aria-expanded','false')
+  button.setAttribute('aria-controls',panel.id)
+}
+
+async function cqTrace(panel,state,id,dialog,inCQ) {
+  const active=()=>state===nativeSession && panel.isConnected && dialog.open
+  panel.setAttribute('aria-busy','true')
+  const status=cqAdd(panel,'small','Consultando medições…')
+  status.setAttribute('role','status')
+  try {
+    const data=await api(labsPath()+'cq/rastreabilidade?'+new URLSearchParams({unidade:state.unidade,reagente:id}))
+    if (!active()) return
+    const {reagente:lot,medicoes:rows}=data
+    if (inCQ) {
+      cq('Scope').textContent=[byId('nativeUnit').selectedOptions[0].text,lot.nome,lot.codigo,lot.fabricante].filter(Boolean).join(' · ')
+      cqAdd(panel,'small',[lot.encerrado?'Arquivado':'',lot.recebimento?'Recebido em '+localDate(lot.recebimento):'',
+        'Validade '+localDate(lot.prazo)].filter(Boolean).join(' · '))
+    }
+    if (!rows.length) {
+      status.textContent='Nenhuma medição vinculada a este lote.'
+      return
+    }
+    const filters=cqAdd(panel,'div','','cq-grid')
+    const search=cqField(filters,'buscaUso','Buscar por área, controle ou rodada','search','',100,false)
+    const situation=cqField(filters,'situacaoUso','Situação','select')
+    cqSelect(situation,{all:'Todas',active:'Ativas',cancelled:'Anuladas'})
+    const list=cqAdd(panel,'div','')
+    const footer=cqAdd(panel,'div','','hx-row')
+    let page=0
+    const previous=cqButton(footer,'Anterior',()=>{page--;render()})
+    const position=cqAdd(footer,'small','')
+    const next=cqButton(footer,'Próxima',()=>{page++;render()})
+    previous.className=next.className='hx-btn'
+    function render() {
+      list.replaceChildren()
+      const query=normalized(search.value.trim())
+      const visible=rows.filter(r=>(situation.value==='all' || r.anulada===(situation.value==='cancelled')) &&
+        normalized([cqAreas[r.area],r.nome,r.rodada,r.nivel,r.lote].join(' ')).includes(query))
+      const cancelled=visible.filter(r=>r.anulada).length
+      status.textContent=visible.length?'Ativas '+(visible.length-cancelled)+' · Anuladas '+cancelled:'Nenhuma medição com esses filtros.'
+      footer.hidden=visible.length<=10
+      previous.disabled=page===0
+      next.disabled=(page+1)*10>=visible.length
+      position.textContent=(page+1)+' de '+Math.ceil(visible.length/10)
+      for (const r of visible.slice(page*10,page*10+10)) {
+        const article=cqAdd(list,'article','','lab-line')
+        const info=cqAdd(article,'div','')
+        cqAdd(info,'strong',cqAreas[r.area]+' · '+r.nome)
+        cqAdd(info,'small',[localDate(r.data),r.rodada,r.grupo?'Rodada conjunta':'Individual'].join(' · '))
+        cqAdd(info,'small','Controle '+r.nivel+' · Lote '+r.lote)
+        cqAdd(info,'small','Versão '+r.revisao+' · '+r.autor)
+        cqAdd(article,'span',r.anulada?'Anulada':'Ativa','hx-tag').dataset.state=r.anulada?'warning':'success'
+      }
+    }
+    search.oninput=situation.onchange=()=>{page=0;render()}
+    render()
+  } catch(err) {
+    if (active()) nativeFailure(err,status)
+  } finally {
+    if (active()) panel.setAttribute('aria-busy','false')
+  }
+}
+
 function cqGroup(current) {
   const fields=cq('Fields')
   const grid=cqAdd(fields,'div','','cq-grid')
   const dataRodada=cqField(grid,'data','Data','date',current.state.hoje)
   cqField(grid,'rodada','Rodada','text','',48)
-  if (current.stock) {
-    const lots=cqField(fields,'reagente','Lote de reagente (opcional)','select','',0,false)
-    lots.add(new Option('Sem vínculo de estoque',''))
-    function filtrarLotes() {
-      const anterior=lots.value
-      lots.options.length=1
-      for (const item of current.stock.itens) {
-        if (item.encerrado || item.prazo<dataRodada.value || item.recebimento>dataRodada.value) continue
-        const label=[item.nome,item.codigo,item.fabricante,'Val. '+localDate(item.prazo)].filter(Boolean).join(' · ')
-        lots.add(new Option(label,item.id,false,anterior===item.id))
-      }
-      if (anterior && !lots.value) {
-        lots.add(new Option('Lote incompatível com a data. Selecione novamente.',anterior,false,true))
-        lots.setCustomValidity('Escolha um lote válido ou confirme a opção sem vínculo.')
-      } else lots.setCustomValidity('')
-    }
-    lots.onchange=()=>lots.setCustomValidity('')
-    dataRodada.addEventListener('change',filtrarLotes)
-    filtrarLotes()
-  }
+  cqLotPicker(current,fields,dataRodada)
   const sets=current.refs.filter(r=>r.ordem===1)
   let choice
   if (sets.length) {
@@ -534,6 +644,7 @@ function cqGroupReview(current,group,items) {
   cq('Scope').textContent=localDate(first.data)+' · '+first.rodada
   cq('Error').textContent=''
   fields.replaceChildren()
+  if (first.loteReagente) cqAdd(fields,'small','Lote de reagente · '+first.loteReagente)
   let motivo,confirmar
   submit.hidden=true
   submit.disabled=cq('Close').disabled=false
@@ -599,6 +710,7 @@ function cqEdit(kind,row) {
   submit.textContent=kind==='import'?'Confirmar importação':'Salvar'
   const grid=()=>cqAdd(fields,'div','','cq-grid')
   const record=row?.atual
+  if (record?.loteReagente) cqAdd(fields,'small','Lote de reagente · '+record.loteReagente)
   let imported=[]
   if (kind==='exam') {
     cqField(fields,'nome','Nome do exame')
@@ -746,6 +858,7 @@ function cqEdit(kind,row) {
       date.min=ref.inicio
       date.max=ref.fim<state.hoje?ref.fim:state.hoje
       cqField(group,'rodada','Identificador da rodada','text','',48)
+      cqLotPicker(current,fields,date)
     } else cqAdd(fields,'p',localDate(record.data)+' · '+record.rodada+' · Valor anterior '+(record.observado || cqNumber(record.valor)))
     if (kind==='correct' && record.posData)
       cqAdd(fields,'p','Ao alterar o valor original, o pós-calibração anterior ficará apenas no histórico. A pendência será recalculada.')
@@ -781,7 +894,10 @@ function cqEdit(kind,row) {
       else if (kind==='cancel') body={referencia:ref.id,id:record.id,revisao:record.revisao,motivo:data.motivo,confirmar:data.confirmar==='on'}
       else if (record) body={...data,referencia:ref.id,id:record.id,revisao:record.revisao}
       else if (kind==='import') body={referencia:ref.id,linhas:imported,arquivo:data.arquivo.name}
-      else body={referencia:ref.id,linhas:[data]}
+      else {
+        const {reagente,...linha}=data
+        body={referencia:ref.id,linhas:[linha],reagente:reagente||null}
+      }
     } catch (err) { cq('Error').textContent=err.message; return }
     submit.disabled=cq('Close').disabled=true
     try {
@@ -861,20 +977,24 @@ cq('Dialog').oncancel=e=>{ if (cq('Close').disabled) e.preventDefault() }
 
 cq('From').onchange=cq('To').onchange=()=>cqLoad(cqState.ref?.id)
 cq('Print').onclick=()=>window.print()
-cq('Group').onclick=async()=>{
+cq('Group').onclick=()=>cqPrepareEntry('group')
+cq('Set').onclick=()=>cqEdit('set')
+function cqStockEnabled() {
+  return document.querySelector('#labsNav [data-view="reagentes"]')?.hidden===false
+}
+
+async function cqPrepareEntry(kind) {
   const current=cqState
   const rev=cqRequest
   try {
-    current.stock=null
-    if (nativeSession && !document.querySelector('[data-view="reagentes"]').hidden)
-      current.stock=await api(labsPath()+'rotinas/reagentes?unidade='+current.state.unidade)
-    if (current===cqState && rev===cqRequest && !cq('Dialog').open) cqEdit('group')
+    const lots=cqStockEnabled()?await api(cqPath('reagentes')):null
+    if (current!==cqState || rev!==cqRequest || cq('Dialog').open) return
+    current.stock=lots
+    cqEdit(kind)
   } catch(err) {
-    if (current===cqState && rev===cqRequest) nativeFailure(err,cq('Content'))
+    if (current===cqState && rev===cqRequest) nativeFailure(err,byId('nativeNotice'))
   }
 }
-
-cq('Set').onclick=()=>cqEdit('set')
 
 function cqSetForm(fields,area,state,row) {
   const uro=area==='uroanalise'
@@ -961,7 +1081,7 @@ function cqAreaReport(current,rows,area) {
       const first=group[0].atual
       const panel=cqAdd(list,'section','','hx-panel')
       cqAdd(panel,'h2',localDate(first.data)+' · '+first.rodada)
-      if (first.loteReagente) cqAdd(panel,'small','Reagente · '+first.loteReagente)
+      cqLotLink(panel,first)
       if (first.grupo) cqButton(panel,'Ver rodada completa',()=>cqOpenGroup(first.grupo))
       for (const {atual:a,referencia,sinais,posStatus} of group) {
         const r=refs.get(referencia)

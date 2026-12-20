@@ -13,6 +13,7 @@ function resetNative() {
   resetCQ()
   nativeSession=null
   estoque.reset()
+  manutencao.reset()
   nativeDialog.close()
   elNative('nativeWork').hidden=true
   for (const key of ['nativeStats','nativeList','nativeFields','nativeUnit','nativeNotice','actionContext','nativeError'])
@@ -30,6 +31,7 @@ function openNative(view) {
     new Option(view==='reagentes'?'Vencidos':'Em atraso','late'),new Option(spec.closed,'closed'))
   elNative('nativeSearch').placeholder=spec.name+' ou '+spec.code.toLowerCase()
   if (view==='reagentes') estoque.start()
+  if (view==='equipamentos') manutencao.start()
   loadNative(view)
 }
 
@@ -48,6 +50,7 @@ async function loadNative(view,unit,notice='') {
   elNative('nativeStats').replaceChildren()
   elNative('newNative').disabled=true
   if (view==='reagentes') estoque.loading()
+  if (view==='equipamentos') manutencao.loading()
   try {
     const data=await api(state.path+(unit?'?unidade='+unit:''))
     if (state!==nativeSession) return
@@ -71,6 +74,7 @@ function renderNative() {
   if (!nativeSession?.itens) return
   const {spec,itens,hoje,view}=nativeSession
   if (view==='reagentes') return estoque.render(nativeSession)
+  if (view==='equipamentos') return manutencao.render(nativeSession)
   const active=itens.filter(i=>!i.encerrado)
   const late=active.filter(i=>i.prazo<hoje)
   const stats=elNative('nativeStats')
@@ -129,6 +133,7 @@ function nativeField(key,label,type='text',limit=100) {
 async function nativeAction(action,item) {
   const state=nativeSession
   if (state.view==='reagentes') return estoque.open(state,action,item)
+  if (state.view==='equipamentos') return manutencao.open(state,action,item)
   const {spec,unidade,path}=state
   const titles={criar:spec.create,entrada:'Entrada',saida:'Saída',encerrar:spec.finish,
     reabrir:'Reabrir',agendar:'Reagendar',historico:'Histórico'}
@@ -177,33 +182,52 @@ elNative('nativeForm').onsubmit=async e=>{
   if (!state?.task || submit.disabled || submit.hidden) return
   const values=Object.fromEntries(new FormData(e.currentTarget))
   if (state.view==='reagentes') estoque.prepare(values)
+  if (state.view==='equipamentos') manutencao.prepare(values)
   submit.disabled=true
-  elNative('closeNative').disabled=true
+  submit.setAttribute('aria-busy','true')
+  elNative('cancelNative').disabled=elNative('closeNative').disabled=true
   elNative('nativeError').textContent=''
   const task=state.task
   try {
-    await api(state.path,{...task,...values})
+    const review=task.acao==='conciliar'
+    if (review) {
+      const confirmar=values.confirmar==='on'
+      delete values.confirmar
+      await api(state.path+'/conciliar',{origem:task.origem,confirmar,
+        lote:{...values,acao:'criar',unidade:state.unidade,envio:task.envio}})
+    } else await api(state.path,{...task,...values})
     if (state!==nativeSession) return
     nativeDialog.close()
-    if (state.view!=='reagentes') {
+    if (state.view==='qualidade' || (state.view==='equipamentos' && task.acao==='criar')) {
       elNative('nativeSearch').value=''
       elNative('nativeFilter').value='all'
     } else if (task.acao==='criar') estoque.clearFilters()
-    await loadNative(state.view,state.unidade,'Alteração registrada.')
+    await loadNative(state.view,state.unidade,review?'Lote conciliado. A origem foi preservada.':'Alteração registrada.')
+    if (review && nativeSession?.unidade===state.unidade) {
+      const queue=elNative('stockReview')
+      if (!queue.hidden) queue.open=true
+      const next=queue.querySelector('button') || elNative('nativeSearch')
+      next.focus()
+    }
   } catch(error) {
     if (state!==nativeSession || state.task!==task) return
     submit.disabled=false
     nativeFailure(error,elNative('nativeError'))
   } finally {
-    elNative('closeNative').disabled=false
+    submit.removeAttribute('aria-busy')
+    elNative('cancelNative').disabled=elNative('closeNative').disabled=false
   }
 }
 nativeDialog.oncancel=e=>{ if (elNative('closeNative').disabled) e.preventDefault() }
-elNative('closeNative').onclick=()=>nativeDialog.close()
+elNative('cancelNative').onclick=elNative('closeNative').onclick=()=>nativeDialog.close()
 elNative('newNative').onclick=()=>nativeAction('criar')
 elNative('nativeSearch').oninput=renderNative
 elNative('nativeFilter').onchange=renderNative
 elNative('nativeUnit').onchange=elNative('reloadNative').onclick=event=>{
   if (event.target.id==='nativeUnit' && nativeSession?.view==='reagentes') estoque.clearFilters()
+  if (event.target.id==='nativeUnit' && nativeSession?.view==='equipamentos') {
+    elNative('nativeSearch').value=''
+    elNative('nativeFilter').value='all'
+  }
   if (nativeSession) loadNative(nativeSession.view,elNative('nativeUnit').value)
 }

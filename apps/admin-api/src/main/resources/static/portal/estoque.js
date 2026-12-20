@@ -5,7 +5,7 @@ const estoque=(()=>{
   const categorias=['Bioquímica','Hematologia','Imunologia','Parasitologia','Microbiologia','Uroanálise',
     'Kit Diagnóstico','Controle CQ','Calibrador','Geral']
   const temperaturas=['2-8°C','15-25°C (Ambiente)','-20°C','-80°C']
-  const titulos={importar:'Importação do LabBio',criar:'Novo lote',editar:'Editar lote',entrada:'Entrada',saida:'Saída',
+  const titulos={conciliar:'Conciliação do estoque',importar:'Importação do LabBio',criar:'Novo lote',editar:'Editar lote',entrada:'Entrada',saida:'Saída',
     abrir:'Abrir unidade',fechar:'Voltar ao estoque',consumo:'Final de uso',ajuste:'Ajustar saldos',
     estornar:'Estornar movimento',encerrar:'Arquivar',reabrir:'Reativar',historico:'Histórico',detalhes:'Detalhes do lote'}
   const motivos={CONTAGEM_FISICA:'Contagem física',QUEBRA:'Quebra',CONTAMINACAO:'Contaminação',
@@ -21,7 +21,7 @@ const estoque=(()=>{
   function button(parent,title,action,style='') {
     const el=appendText(parent,'button',title)
     el.type='button'
-    el.className=style
+    el.className='hx-btn '+style
     el.onclick=action
     return el
   }
@@ -79,23 +79,48 @@ const estoque=(()=>{
     cqDownload([header,...body],'reagentes-'+hoje+'.csv')
   }
 
-  function render(state) {
-    const {itens,hoje,pendenciasEstoque}=state
+  const ocorrencias={cadastro:'Cadastro incompleto',datas:'Datas incompatíveis',situacao:'Situação incompatível',
+    saldo_divergente:'Saldo divergente',revisao_origem:'Revisão solicitada na origem',chave_repetida:'Lote repetido',
+    movimento_invalido:'Movimento inválido',saldo_invalido:'Saldo inválido',ordem_ambigua:'Ordem dos movimentos incerta'}
+  const motivosLote=p=>p.motivos.split(',').map(m=>ocorrencias[m]||m).join(' · ')
+
+  function fila(state) {
     const review=elNative('stockReview')
-    if (pendenciasEstoque.length && review.hidden) {
-      const motivos={cadastro:'Conferir cadastro',datas:'Datas incompatíveis',situacao:'Situação incompatível',
-        saldo_divergente:'Saldo divergente',revisao_origem:'Revisão solicitada no LabBio',chave_repetida:'Lote repetido',
-        movimento_invalido:'Movimento inválido',saldo_invalido:'Saldo inválido',ordem_ambigua:'Ordem dos movimentos incerta'}
-      review.hidden=false
-      appendText(review,'summary','LabBio · Pendências de importação ('+pendenciasEstoque.length+')')
-      appendText(review,'p','Estes lotes aguardam conferência e estão fora dos saldos e do CSV.')
-      for (const p of pendenciasEstoque) {
-        const row=appendText(review,'div','')
-        row.className='lab-line'
-        appendText(row,'strong',[p.nome,p.codigo,p.fabricante].filter(Boolean).join(' · '))
-        appendText(row,'small',p.motivos.split(',').map(m=>motivos[m]||m).join(' · '))
+    const lotes=state.pendenciasEstoque
+    if (!lotes.length || !review.hidden) return
+    review.hidden=false
+    const summary=appendText(review,'summary','Conciliação de estoque')
+    const count=appendText(summary,'span',lotes.length+(lotes.length===1?' pendência':' pendências'))
+    count.className='hx-tag'
+    count.dataset.state='warning'
+    appendText(review,'p','Os lotes em conferência ficam fora dos saldos, do controle de qualidade e do CSV.')
+    if (!state.podeConciliar) appendText(review,'small','Seu perfil pode consultar as pendências. A incorporação exige permissão de conciliação.')
+    const filter=campo(review,'escopo','Mostrar',['Todos','Ativos','Arquivados'],'Todos')
+    filter.options[0].remove()
+    filter.parentElement.className='hx-field'
+    const rows=appendText(review,'div','')
+    filter.onchange=()=>{
+      rows.replaceChildren()
+      for (const p of lotes) {
+        if (filter.value!=='Todos' && p.arquivado!==(filter.value==='Arquivados')) continue
+        const row=appendText(rows,'div','')
+        row.className='hx-row lab-line'
+        const info=appendText(row,'div','')
+        appendText(info,'strong',[p.nome,p.codigo,p.fabricante].filter(Boolean).join(' · '))
+        appendText(info,'small',motivosLote(p))
+        const actions=appendText(row,'div','')
+        actions.className='hx-group'
+        appendText(actions,'span',p.arquivado?'Arquivado':'Ativo').className='hx-tag'
+        if (state.podeConciliar) button(actions,'Conferir',()=>open(state,'conciliar',p),'plain')
       }
+      if (!rows.childElementCount) appendText(rows,'p','Nenhuma pendência neste filtro.')
     }
+    filter.onchange()
+  }
+
+  function render(state) {
+    const {itens,hoje}=state
+    fila(state)
     const match={
       active:e=>!e.encerrado,uso:e=>!e.encerrado && e.emUso>0,soon:e=>!e.encerrado && perto(e,hoje),
       late:e=>!e.encerrado && e.prazo<hoje,zero:e=>!e.encerrado && vazio(e),
@@ -211,6 +236,7 @@ const estoque=(()=>{
     }
     const key=item.encerrado?'reabrir':'encerrar'
     button(controls,titulos[key],()=>open(state,key,item))
+    cqRastrearLote(state,item,host)
   }
 
   function etiqueta(item) {
@@ -251,9 +277,9 @@ const estoque=(()=>{
     grid.className='stock-pair'
     campo(grid,'codigo','Lote','text',item?.codigo,true)
     const deadline=campo(grid,'prazo','Validade','date',item?.prazo,true)
-    if (!item) {
-      campo(grid,'quantidade','Em estoque','number',0,true)
-      campo(grid,'emUso','Em uso','number',0,true)
+    if (!item || item.origemId) {
+      campo(grid,'quantidade','Em estoque','number',item?item.saldo:0,true)
+      campo(grid,'emUso','Em uso','number',item?item.emUso:0,true)
     }
     campo(grid,'fabricante','Fabricante','text',item?.fabricante,true)
     campo(grid,'categoria','Categoria',categorias,item?.categoria,true)
@@ -264,6 +290,12 @@ const estoque=(()=>{
     dates.className='stock-pair'
     const received=campo(dates,'recebimento','Recebimento','date',item?.recebimento)
     const opened=campo(dates,'abertura','Abertura','date',item?.abertura)
+    if (item?.origemId) {
+      received.required=Boolean(item.recebimento)
+      const uso=grid.querySelector('[name=emUso]')
+      uso.oninput=()=>{opened.required=Boolean(item.abertura) || uso.valueAsNumber>0}
+      uso.oninput()
+    }
     function limits() {
       opened.min=received.value||'1900-01-01'
       opened.max=deadline.value && deadline.value<nativeSession.hoje?deadline.value:nativeSession.hoje
@@ -315,13 +347,13 @@ const estoque=(()=>{
       host.replaceChildren()
       for (const event of events) {
         const entry=appendText(host,'article','')
-        const title=titulos[event.acao]||event.acao
+        const title=titulos[event.acao]||event.acao||'Movimento de origem'
         appendText(entry,'strong',title+(event.quantidade?' · '+event.quantidade+' un.':'')+
           (event.estornoDe?' · revisão '+event.estornoDe:''))
         const origem=event.revisao==null?'LabBio':'Revisão '+event.revisao
-        appendText(entry,'small',origem+' · '+(event.autor||'Autoria não informada')+' · '+new Date(event.instante).toLocaleString('pt-BR'))
+        appendText(entry,'small',origem+' · '+(event.autor||'Autoria não informada')+' · '+(event.instante?new Date(event.instante).toLocaleString('pt-BR'):'Horário não informado'))
         if (event.revisao==null) {
-          appendText(entry,'small','Antes do movimento · Em estoque '+event.antesFechadas+' · Em uso '+(event.antesAbertas??'não informado'))
+          appendText(entry,'small','Antes do movimento · Em estoque '+(event.antesFechadas??'não informado')+' · Em uso '+(event.antesAbertas??'não informado'))
           if (!event.data) appendText(entry,'small','Data do movimento não informada')
         }
         if (event.data) appendText(entry,'small','Data do movimento '+dataBR(event.data))
@@ -353,9 +385,41 @@ const estoque=(()=>{
     submit.disabled=false
     submit.hidden=['historico','detalhes'].includes(key)
     submit.textContent=['criar','editar'].includes(key)?'Salvar':titulos[key]
-    if (item) saldos(fields,item.saldo,item.emUso)
+    if (key==='conciliar') {
+      task.origem=item.origemId
+      elNative('actionHeading').textContent='Conferir lote'
+      submit.textContent=item.arquivado?'Incorporar ao arquivo':'Incorporar ao estoque'
+      const aviso=appendText(fields,'div',motivosLote(item))
+      aviso.className='hx-notice'
+      aviso.dataset.state='warning'
+      appendText(fields,'strong','LabBio · '+new Date(item.corte).toLocaleDateString('pt-BR'))
+      appendText(fields,'small',item.arquivado?'O lote permanecerá arquivado.':'Confira o cadastro e confirme os saldos com a unidade.')
+      saldos(fields,item.saldo??'—',item.emUso??'—')
+      const original=appendText(fields,'details','')
+      original.className='hx-review'
+      appendText(original,'summary','Ver cadastro de origem')
+      const dados=appendText(original,'dl','')
+      for (const [label,value] of [['Reagente',item.nome],['Lote',item.codigo],['Fabricante',item.fabricante],
+          ['Situação',item.situacao?.replaceAll('_',' ')],['Categoria',item.categoria],['Armazenamento',item.temperatura],
+          ['Localização',item.localizacao],['Fornecedor',item.fornecedor],['Recebimento',dataBR(item.recebimento)],
+          ['Abertura',dataBR(item.abertura)],['Validade',dataBR(item.prazo)]]) {
+        const line=appendText(dados,'div','')
+        appendText(line,'dt',label)
+        appendText(line,'dd',value||'—')
+      }
+      appendText(fields,'h3','Dados conferidos')
+      ficha(fields,item)
+      campo(fields,'nota','Justificativa da conciliação','text','',true)
+      const label=appendText(fields,'label','')
+      label.className='hx-confirm'
+      const confirm=appendText(label,'input','')
+      confirm.type='checkbox'
+      confirm.name='confirmar'
+      confirm.required=true
+      label.append('Conferi a identificação, as datas e os dois saldos. O registro original será preservado.')
+    } else if (item) saldos(fields,item.saldo,item.emUso)
     if (key==='detalhes') detalhes(state,item,fields)
-    else if (key!=='historico') {
+    else if (key!=='historico' && key!=='conciliar') {
       let reason=false
       if (key==='criar' || key==='editar') ficha(fields,item)
       else reason=movimento(fields,key,item,event,state.hoje)

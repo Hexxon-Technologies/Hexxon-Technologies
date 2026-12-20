@@ -1,0 +1,36 @@
+/* O tema, a geometria das ações e o foco pertencem ao sistema visual da plataforma. */
+#area .maintenance #nativeStats button {
+  display:grid;justify-content:start;text-align:left;gap:var(--hx-unit);padding-left:var(--hx-md);
+  color:var(--hx-ink);border-radius:0;min-width:0
+}
+#area .maintenance #nativeStats button+button {border-left:1px solid var(--hx-line)}
+#area .maintenance #nativeStats button:first-child {padding-left:0}
+#area .maintenance #nativeStats button[aria-pressed=true] {color:var(--hx-accent)}
+#area .maintenance #nativeStats button:hover {background:var(--hx-soft)}
+.maintenance-row {
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(150px,.65fr) auto;align-items:center;
+  gap:var(--hx-md);padding-block:var(--hx-md);border-top:1px solid var(--hx-line)
+}
+.maintenance-row:last-child {padding-bottom:0}
+#workspace .maintenance-row .lab-link {text-align:left;justify-content:start;padding:0;font-size:16px}
+.maintenance-row .hx-group {gap:var(--hx-unit)}
+#workspace #maintenanceTools small {margin:0}
+#nativeFields .maintenance-pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--hx-md)}
+.maintenance-drawer #nativeFields .hx-group {margin-block:var(--hx-md)}
+.maintenance-drawer :is(input,select) {scroll-margin-block:100px}
+@media (max-width:1100px) {
+  .maintenance-row {grid-template-columns:minmax(0,1fr) minmax(155px,.8fr);gap:var(--hx-sm)}
+  .maintenance-row .hx-group {grid-column:1/-1}
+}
+@media (max-width:560px) {
+  #area .maintenance #nativeStats button {padding:var(--hx-sm);font-size:13px}
+  #area .maintenance #nativeStats button span {min-height:32px}
+  #area .maintenance #nativeStats strong {font-size:25px}
+  #maintenanceTools {width:100%;justify-content:space-between}
+  #area #maintenanceTools button,#area .maintenance-row .hx-group button {width:auto}
+  .maintenance-row {grid-template-columns:minmax(0,1fr) minmax(110px,.85fr)}
+  .maintenance-row .hx-group {justify-content:space-between}
+  #area .maintenance-row .hx-group button {padding-inline:var(--hx-unit)}
+  #nativeFields .maintenance-pair {grid-template-columns:minmax(0,1fr)}
+  #area .maintenance-drawer .lab-actions button {flex:1;padding-inline:var(--hx-sm)}
+}

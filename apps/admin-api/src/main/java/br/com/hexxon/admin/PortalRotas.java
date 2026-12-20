@@ -129,6 +129,12 @@ class PortalRotas {
         return rotinas.historico(conta,vinculo,rotina,unidade,id);
     }
 
+    @PostMapping("/portal/api/contextos/{vinculo}/produtos/labs/rotinas/reagentes/conciliar")
+    Map<String,UUID> conciliar(@AuthenticationPrincipal PortalCliente.Conta conta,@PathVariable UUID vinculo,
+            @RequestBody RotinasLabs.Conferencia pedido) {
+        return Map.of("id",rotinas.conciliar(conta,vinculo,pedido));
+    }
+
     @PostMapping(ROTINA)
     Map<String,UUID> registrar(@AuthenticationPrincipal PortalCliente.Conta conta,@PathVariable UUID vinculo,
             @PathVariable String rotina,@RequestBody RotinasLabs.Pedido pedido) {

@@ -1,4 +1,4 @@
-"""Importação de corte integral do estoque do Biodiagnóstico, sem arquivos intermediários."""
+"""Importação de corte integral do estoque por empresa e unidade, sem arquivos intermediários."""
 import argparse
 import hashlib
 import json
@@ -46,7 +46,7 @@ def assinatura(dados, org, unidade, autor):
     return hashlib.sha256(json.dumps(conteudo, sort_keys=True, separators=(',',':')).encode()).hexdigest()
 
 
-def transacao(dados, org, unidade, autor, aplicar=False, endereco='biodiagnostico'):
+def transacao(dados, org, unidade, autor, aplicar, endereco):
     # A carga inteira é uma única linha hexadecimal de COPY, inclusive textos com quebras e barras.
     pacote = json.dumps(dict(dados,org=str(org),unidade=str(unidade),autor=str(autor),endereco=endereco))
     return """BEGIN;
@@ -64,6 +64,7 @@ SELECT (dados->>'org')::uuid org,(dados->>'unidade')::uuid unidade,(dados->>'aut
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('--origem',required=True,help='Serviço libpq com leitura dos lotes e movimentos')
+    cli.add_argument('--empresa',help='Endereço interno da organização contratante')
     cli.add_argument('--destino',help='Serviço libpq da instalação autorizada da Hexxon')
     for nome in ('org','unidade','autor'):
         cli.add_argument('--'+nome,type=UUID)
@@ -74,14 +75,16 @@ def main():
             cli.error('Aplicação exige destino e simulação anterior.')
         print(json.dumps(executar(op.origem, 'BEGIN READ ONLY;\n'+CONSULTA+'\nCOMMIT;'),ensure_ascii=False))
         return
+    if not op.empresa or not re.fullmatch(r'[a-z0-9]([a-z0-9-]{0,37}[a-z0-9])?',op.empresa):
+        cli.error('Identifique o endereço interno da empresa com --empresa.')
     if op.origem==op.destino or not all((op.org,op.unidade,op.autor)):
         cli.error('Defina serviços distintos, organização, unidade e vínculo administrador.')
     dados=executar(op.origem,"BEGIN READ ONLY; SET LOCAL TIME ZONE 'UTC';\n"+captura()+'\nCOMMIT;')
     resumo_corte=assinatura(dados,op.org,op.unidade,op.autor)
-    codigo=hashlib.sha256(json.dumps([op.origem,op.destino,resumo_corte]).encode()).hexdigest()
+    codigo=hashlib.sha256(json.dumps([op.origem,op.destino,op.empresa,resumo_corte]).encode()).hexdigest()
     if op.aplicar is not None and op.aplicar!=codigo:
         raise ValueError('Conteúdo ou destino diferente da simulação. Refaça a conferência.')
-    resultado=executar(op.destino,transacao(dados,op.org,op.unidade,op.autor,aplicar=bool(op.aplicar)))
+    resultado=executar(op.destino,transacao(dados,op.org,op.unidade,op.autor,aplicar=bool(op.aplicar),endereco=op.empresa))
     print(json.dumps(dict(modo='aplicado' if op.aplicar else 'simulação revertida',corte=dados['corte'],
                           resumo=dados['resumo'],codigo=codigo,resultado=resultado),ensure_ascii=False))
 

@@ -37,7 +37,7 @@ class Qualidade {
         String modo,BigDecimal alvo,BigDecimal dp,BigDecimal minimo,BigDecimal maximo,BigDecimal percentual,
         String esperado,BigDecimal limite,String fabricante,LocalDate inicio,LocalDate fim,String autor,OffsetDateTime criadaEm,UUID conjunto,Integer ordem,UUID exameId,boolean ativo,boolean conflito) {}
     record Entrada(LocalDate data,String rodada,BigDecimal valor,String observado,String nota) {}
-    record Lote(UUID referencia,List<Entrada> linhas,String arquivo) {}
+    record Lote(UUID referencia,List<Entrada> linhas,String arquivo,UUID reagente) {}
     record Alteracao(UUID referencia,UUID id,int revisao,String motivo,BigDecimal valor,String observado,
         String nota,LocalDate posData,BigDecimal posValor) {}
     record Registro(UUID referencia,UUID id,int revisao,LocalDate data,String rodada,BigDecimal valor,String observado,
@@ -297,6 +297,57 @@ class Qualidade {
     record Rodada(String area,LocalDate data,String rodada,UUID reagente,String nota,String segundoAutor,List<ItemRodada> itens) {}
     record ContextoRodada(UUID grupo,UUID reagente,BigDecimal primeira,BigDecimal segunda,String segundoAutor,UUID importacao) {}
 
+    record Reagente(UUID id,String nome,String codigo,String fabricante,LocalDate recebimento,
+                     LocalDate prazo,boolean encerrado) {}
+    record Uso(UUID id,UUID grupo,String area,String nome,String nivel,String lote,LocalDate data,
+               String rodada,int revisao,boolean anulada,String autor) {}
+    record Rastreabilidade(Reagente reagente,List<Uso> medicoes) {}
+
+    private static final String LOTES="""
+        SELECT id,nome,codigo,fabricante,recebimento,prazo,encerrado
+        FROM labs.registro WHERE organizacao_id=? AND unidade_id=? AND rotina='reagentes'
+        """;
+
+    @GetMapping("/reagentes")
+    public List<Reagente> reagentes(@AuthenticationPrincipal PortalCliente.Conta conta,
+                                   @PathVariable UUID vinculo,@RequestParam UUID unidade) {
+        var c=rotinas.qualidade(conta,vinculo,unidade,"registrar_cq");
+        rotinas.acesso(conta,vinculo,"reagentes");
+        return db.sql(LOTES+" AND NOT encerrado ORDER BY prazo,nome,codigo,id")
+            .params(c.organizacaoId(),unidade).query(Reagente.class).list();
+    }
+
+    @GetMapping("/rastreabilidade")
+    @Transactional(readOnly=true)
+    public Rastreabilidade rastrear(@AuthenticationPrincipal PortalCliente.Conta conta,
+            @PathVariable UUID vinculo,@RequestParam UUID unidade,@RequestParam UUID reagente) {
+        var c=rotinas.qualidade(conta,vinculo,unidade);
+        rotinas.acesso(conta,vinculo,"reagentes");
+        var lote=db.sql(LOTES+" AND id=?").params(c.organizacaoId(),unidade,reagente)
+            .query(Reagente.class).optional().orElseThrow(()->new Falha(NOT_FOUND,"Lote indisponível nesta unidade."));
+        // A revisão mais recente define o estado. Uma anulação mantém a trilha sem contar como uso ativo.
+        var usos=db.sql("""
+            SELECT l.id,l.grupo,r.area,r.nome,r.nivel,r.lote,l.data,l.rodada,l.revisao,l.anulada,p.identidade autor
+            FROM (SELECT DISTINCT ON (id) id,grupo,referencia,data,rodada,revisao,anulada,vinculo_id
+                  FROM labs.cq_leitura WHERE reagente_id=? ORDER BY id,revisao DESC) l
+            JOIN labs.cq_referencia r ON r.id=l.referencia
+            JOIN admin.vinculo v ON v.id=l.vinculo_id AND v.organizacao_id=r.organizacao_id
+            JOIN admin.pessoa p ON p.id=v.pessoa_id
+            WHERE r.organizacao_id=? AND r.unidade_id=?
+            ORDER BY l.data DESC,l.rodada,l.grupo,r.nome,r.nivel,l.id
+            """).params(reagente,c.organizacaoId(),unidade).query(Uso.class).list();
+        return new Rastreabilidade(lote,usos);
+    }
+
+    private void validarLote(PortalCliente.Conta conta,PortalCliente.Contexto c,UUID unidade,UUID id,LocalDate data) {
+        rotinas.acesso(conta,c.vinculoId(),"reagentes");
+        // A mesma ordem de travas em registro individual e conjunto evita circularidade com a edição de lote.
+        boolean disponivel=db.sql(LOTES+"""
+             AND id=? AND NOT encerrado AND prazo>=? AND (recebimento IS NULL OR recebimento<=?) FOR SHARE
+            """).params(c.organizacaoId(),unidade,id,data,data).query(Reagente.class).optional().isPresent();
+        exigir(disponivel,"Lote indisponível para esta unidade e data.");
+    }
+
     @PostMapping("/rodadas")
     @Transactional
     public Map<String,UUID> rodada(@AuthenticationPrincipal PortalCliente.Conta conta,@PathVariable UUID vinculo,
@@ -304,14 +355,7 @@ class Qualidade {
         var c=rotinas.qualidade(conta,vinculo,unidade,"registrar_cq");
         exigir(d.itens()!=null && !d.itens().isEmpty() && d.itens().size()<=100 && dataValida(d.data())
             && !d.data().isAfter(LocalDate.now()),"Confira data e itens da rodada.");
-        if (d.reagente()!=null) {
-            rotinas.acesso(conta,vinculo,"reagentes");
-            boolean permitido=db.sql("""
-                SELECT EXISTS(SELECT FROM labs.registro WHERE id=? AND unidade_id=? AND organizacao_id=?
-                AND rotina='reagentes' AND NOT encerrado AND prazo>=? AND (recebimento IS NULL OR recebimento<=?) FOR SHARE)
-                """).params(d.reagente(),unidade,c.organizacaoId(),d.data(),d.data()).query(Boolean.class).single();
-            exigir(permitido,"Lote indisponível para esta unidade e data.");
-        }
+        if (d.reagente()!=null) validarLote(conta,c,unidade,d.reagente(),d.data());
         var grupo=UUID.randomUUID();
         var refs=referencias(conta,vinculo,unidade);
         Set<UUID> ids=new HashSet<>();
@@ -371,19 +415,25 @@ class Qualidade {
         boolean importar=lote.arquivo()!=null || (lote.linhas()!=null && lote.linhas().size()>1);
         var c=rotinas.qualidade(conta,vinculo,unidade,importar?"importar_cq":"registrar_cq");
         var r=buscar(conta,vinculo,unidade,lote.referencia());
-        if (r.exameId()!=null) CatalogoCQ.exigirAtivo(catalogo.bloquear(c.organizacaoId(),unidade,r.exameId()));
         exigir(r.conjunto()==null,"Registre o conjunto em rodada conjunta.");
         exigir(lote.linhas()!=null && !lote.linhas().isEmpty() && lote.linhas().size()<=500,"Envie entre 1 e 500 linhas.");
-        if (importar) return importacoes.executar(vinculo,lote,(linha,id)->incluirLinha(vinculo,r,linha,id));
-        incluirLinha(vinculo,r,lote.linhas().getFirst(),null);
+        if (lote.reagente()!=null) {
+            exigir(!importar,"O vínculo de reagente exige uma medição individual ou rodada conjunta.");
+            var linha=lote.linhas().getFirst();
+            exigir(linha!=null && dataValida(linha.data()),"Confira a data da medição.");
+            validarLote(conta,c,unidade,lote.reagente(),linha.data());
+        }
+        if (r.exameId()!=null) CatalogoCQ.exigirAtivo(catalogo.bloquear(c.organizacaoId(),unidade,r.exameId()));
+        if (importar) return importacoes.executar(vinculo,lote,(linha,id)->incluirLinha(vinculo,r,linha,id,null));
+        incluirLinha(vinculo,r,lote.linhas().getFirst(),null,lote.reagente());
         return ResponseEntity.ok(Map.of("incluidos",1));
     }
 
-    private void incluirLinha(UUID vinculo,Referencia r,Entrada l,UUID importacao) {
+    private void incluirLinha(UUID vinculo,Referencia r,Entrada l,UUID importacao,UUID reagente) {
         exigir(l!=null && dataValida(l.data()) && !l.data().isBefore(r.inicio()) && !l.data().isAfter(r.fim())
             && !l.data().isAfter(LocalDate.now()),"A data deve pertencer à vigência e não pode ser futura.");
         validar(r,l.valor(),l.observado());
-        gravar(vinculo,r,UUID.randomUUID(),null,l,"",null,null,new ContextoRodada(null,null,null,null,null,importacao));
+        gravar(vinculo,r,UUID.randomUUID(),null,l,"",null,null,new ContextoRodada(null,reagente,null,null,null,importacao));
     }
 
     private static final String LEITURAS="""
@@ -392,7 +442,8 @@ class Qualidade {
                l.sinais_gravados,l.anulada,l.importacao_id,CASE WHEN l.pos_valor IS NULL THEN NULL WHEN base.alvo=0 THEN 0.0
                  ELSE abs(l.pos_valor::float8-base.alvo::float8)/abs(base.alvo::float8)*100 END pos_cv
         FROM labs.cq_leitura l JOIN labs.cq_referencia base ON base.id=l.referencia
-        LEFT JOIN labs.registro rg ON rg.id=l.reagente_id
+        LEFT JOIN labs.registro rg ON rg.id=l.reagente_id AND rg.rotina='reagentes'
+          AND rg.organizacao_id=base.organizacao_id AND rg.unidade_id=base.unidade_id
         JOIN admin.vinculo v ON v.id=l.vinculo_id JOIN admin.pessoa p ON p.id=v.pessoa_id
         """;
     private static final String POR_REFERENCIA=LEITURAS+" WHERE l.referencia=?";

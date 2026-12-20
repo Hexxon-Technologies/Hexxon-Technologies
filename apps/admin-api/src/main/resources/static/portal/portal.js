@@ -5,6 +5,7 @@ const roles = {administrador:'Administrador', tecnico:'Técnico', recepcao:'Rece
 const labels = {
   gerir_equipe_unidades:'Gerir equipe e unidades',
   configurar_marca_dominios:'Configurar marca e domínios',
+  conciliar_estoque: 'Conferir e incorporar lotes importados',
   operar_qualidade_estoque:'Operar estoque, equipamentos e temperatura',
   consultar_cq: 'Consultar controle de qualidade',
   registrar_cq: 'Registrar medições, referências e documentos',
@@ -16,7 +17,7 @@ const labels = {
   consultar_financeiro_faturamento:'Consultar financeiro',
   controle_qualidade:'Controle de qualidade',
   estoque_reagentes:'Estoque de reagentes',
-  manutencao_temperaturas:'Temperaturas',
+  manutencao_temperaturas:'Equipamentos, manutenção e temperaturas',
   integracao_cobas:'Integração COBAS',
   recepcao_resultados:'Recepção de resultados',
   financeiro_ia:'Financeiro'
@@ -92,7 +93,11 @@ function display(page) {
 }
 
 function brand(c) {
-  byId('logo').hidden = !c?.piloto
+  const logo=byId('logo')
+  logo.hidden=!c?.piloto
+  logo.alt=c?.piloto?c.empresa:''
+  if (c?.piloto) logo.src='/portal/biodiagnostico.svg'
+  else logo.removeAttribute('src')
   byId('monogram').hidden = Boolean(c?.piloto)
   byId('monogram').textContent = c?.sigla || c?.empresa || 'hexxon'
   byId('profileRole').textContent = roles[c?.papel] || ''

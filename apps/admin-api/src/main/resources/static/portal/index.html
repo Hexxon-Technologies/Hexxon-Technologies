@@ -7,8 +7,10 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/painel.css">
   <link rel="stylesheet" href="/portal/portal.css">
+  <link rel="stylesheet" href="/portal/manutencao.css">
   <script defer src="/portal/qualidade.js"></script>
   <script defer src="/portal/estoque.js"></script>
+  <script defer src="/portal/manutencao.js"></script>
   <script defer src="/portal/rotinas.js"></script>
   <script defer src="/portal/labs.js"></script>
   <script defer src="/portal/portal.js"></script>
@@ -44,7 +46,7 @@
     <aside id="rail">
       <div class="split">
         <div id="brand">
-          <img id="logo" src="/portal/biodiagnostico.svg" alt="Laboratório Biodiagnóstico" hidden>
+          <img id="logo" alt="" hidden>
           <strong id="monogram">hexxon</strong>
           <small id="brandArea">Área da equipe</small>
         </div>
@@ -166,10 +168,11 @@
               </section>
               <div id="documentsWork">
               <div id="nativeStats"></div>
-              <details id="stockReview" class="hx-panel" hidden></details>
+              <details id="stockReview" class="hx-panel hx-review" hidden></details>
               <section class="hx-panel">
                 <div class="split">
                   <h2 id="nativeTitle"></h2>
+                  <div id="maintenanceTools" class="hx-group" hidden></div>
                   <div id="stockTools" hidden>
                     <label><input type="checkbox" id="stockGroup"> Agrupar por reagente</label>
                     <small id="stockCount" role="status"></small>
@@ -190,7 +193,7 @@
                   <p id="actionContext"></p>
                   <div id="nativeFields"></div>
                   <p role="alert" id="nativeError"></p>
-                  <div class="lab-actions"><button class="primary" id="commitNative">Salvar</button></div>
+                  <div class="lab-actions hx-actions"><button id="cancelNative" class="hx-btn" type="button">Cancelar</button><button class="hx-btn primary" id="commitNative">Salvar</button></div>
                 </form>
               </dialog>
             </section>

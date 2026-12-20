@@ -35,7 +35,7 @@ class GestaoEmpresaService {
     static final List<String> PERMISSOES = List.of(
         "gerir_equipe_unidades",
         "configurar_marca_dominios",
-        "operar_qualidade_estoque",
+        "operar_qualidade_estoque", "conciliar_estoque",
         "consultar_cq", "registrar_cq", "corrigir_cq", "importar_cq", "anular_cq",
         "conferir_liberar_resultados",
         "lancar_atendimento_recepcao",

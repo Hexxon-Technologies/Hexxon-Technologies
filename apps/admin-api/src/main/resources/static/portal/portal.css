@@ -260,7 +260,7 @@
 #workspace #nativeDialog.hx-drawer {width:min(510px,100%);max-width:100%;height:100dvh;max-height:100dvh;padding:0 var(--hx-panel-space)}
 .hx-drawer #nativeForm>.split {background:white;position:sticky;top:0;z-index:1;padding:16px 0;border-bottom:1px solid var(--line)}
 .hx-drawer #nativeForm>.lab-actions {position:sticky;bottom:0;background:white;border-top:1px solid var(--line);padding:14px 0}
-.hx-drawer #nativeForm>.lab-actions:has(button[hidden]) {display:none}
+#nativeForm>.lab-actions:has(#commitNative[hidden]) {display:none}
 .hx-drawer #nativeForm {padding-bottom:16px}
 .stock-pair,.stock-operations {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px}
 .stock-operations {row-gap:10px;margin:16px 0}
@@ -313,3 +313,10 @@
   .stock .native-filters {grid-template-columns:1fr}
   #stockTools label {width:100%}
 }
+
+#nativeForm .hx-actions {background:var(--hx-surface)}
+#nativeFields .hx-confirm input {margin:0;flex-shrink:0}
+#nativeFields .hx-confirm {display:flex;font-size:15px}
+#area .hx-review .hx-btn {width:auto}
+#area .hx-review .hx-group {gap:var(--hx-sm);justify-content:space-between}
+#area #nativeError:not(:empty) {padding-block:var(--hx-sm)}

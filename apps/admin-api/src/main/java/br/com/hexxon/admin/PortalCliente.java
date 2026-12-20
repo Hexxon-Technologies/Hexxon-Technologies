@@ -191,6 +191,8 @@ class PortalCliente {
         boolean consulta=GestaoEmpresaService.permitido(contexto.papel(),"consultar_cq",alteradas);
         return GestaoEmpresaService.PERMISSOES.stream()
             .filter(p -> consulta || !p.endsWith("_cq"))
+            .filter(p -> !p.equals("conciliar_estoque") ||
+                GestaoEmpresaService.permitido(contexto.papel(),"operar_qualidade_estoque",alteradas))
             .filter(p -> GestaoEmpresaService.permitido(contexto.papel(),p,alteradas)).toList();
     }
 
