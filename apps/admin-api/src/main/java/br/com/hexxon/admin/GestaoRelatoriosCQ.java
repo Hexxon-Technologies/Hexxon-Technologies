@@ -148,7 +148,7 @@ class GestaoRelatoriosCQ {
         exigir(f.integro() && !f.eventos().isEmpty(),"Não há comprovante disponível.");
         return ResponseEntity.ok().header("Content-Type","application/pdf").header("Cache-Control","no-store")
             .header("Content-Disposition","attachment; filename=historico-"+id+".pdf")
-            .body(RelatorioCQ.comprovante(c.empresa(),f));
+            .body(RelatorioCQ.comprovante(c.empresa(),c.cor(),f));
     }
 
     @ExceptionHandler(Falha.class)

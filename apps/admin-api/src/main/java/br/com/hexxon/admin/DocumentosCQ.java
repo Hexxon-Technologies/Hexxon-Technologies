@@ -149,7 +149,7 @@ class DocumentosCQ {
         exigir(!registros.isEmpty() || !pares.isEmpty() || !sed.isEmpty(),"Não há registros nesta área e período.");
         var nome=db.sql("SELECT nome FROM admin.unidade WHERE organizacao_id=? AND id=?")
             .params(c.organizacaoId(),unidade).query(String.class).single();
-        var bytes=RelatorioCQ.gerar(e,c.empresa(),nome,refs,registros,pares,sed,previa);
+        var bytes=RelatorioCQ.gerar(e,c.empresa(),c.cor(),nome,refs,registros,pares,sed,previa);
         return new Documento(e,c.organizacaoId(),bytes);
     }
 

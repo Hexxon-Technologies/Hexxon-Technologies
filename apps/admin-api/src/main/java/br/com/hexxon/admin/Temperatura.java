@@ -239,7 +239,8 @@ class Temperatura {
         UUID unidade=permitidas.get(0).id();
         var pontos=buscarPontos(c.organizacaoId(),unidade);
         var r=calcularResumo(c.organizacaoId(),unidade,pontos);
-        return new PortalProdutos.Resumo(r.hoje(),r.pontosAtivos(),r.pendentesHoje(),r.semana(),r.recentes());
+        return new PortalProdutos.Resumo(r.hoje(),r.pontosAtivos(),r.pendentesHoje(),r.semana(),r.recentes(),
+            r.naoConformesMes(),r.calibracoesVencendo());
     }
 
     @GetMapping("/pontos")

@@ -82,22 +82,52 @@ class RotinasLabs {
     }
 
     record Indicador(String rotina,long abertos,long atrasados) {}
-    record PainelUnidade(String unidade,List<Indicador> indicadores,long pendenciasEstoque) {}
+    record PainelUnidade(String unidade,List<Indicador> indicadores,long pendenciasEstoque,
+                         long lotesVencendo,long manutencoesHoje,long manutencoesSemana,long cqMes,
+                         long tempNaoConformesMes,long calibracoesVencendo) {}
 
-    PainelUnidade resumo(PortalProdutos.Entrada entrada) {
+    PainelUnidade resumo(PortalProdutos.Entrada entrada,PortalProdutos.Resumo temperatura) {
         var permitidas=unidades(entrada.contexto());
-        if (permitidas.isEmpty()) return new PainelUnidade("",List.of(),0);
+        if (permitidas.isEmpty()) return new PainelUnidade("",List.of(),0,0,0,0,0,0,0);
         var unidade=permitidas.get(0);
+        LocalDate hoje=LocalDate.now();
+        UUID org=entrada.contexto().organizacaoId();
         var indicadores=db.sql("""
             SELECT rotina,count(*) AS abertos,count(*) FILTER (WHERE prazo<?) AS atrasados
             FROM labs.registro WHERE unidade_id=? AND organizacao_id=? AND NOT encerrado GROUP BY rotina
-            """).params(LocalDate.now(),unidade.id(),entrada.contexto().organizacaoId())
+            """).params(hoje,unidade.id(),org)
             .query(Indicador.class).list().stream()
             .filter(i->entrada.modulos().contains(MODULOS.get(i.rotina()))).toList();
-        long pendentes=entrada.modulos().contains("estoque_reagentes") ? db.sql("""
+        boolean temEstoque=entrada.modulos().contains("estoque_reagentes");
+        long pendentes=temEstoque ? db.sql("""
             SELECT count(*) FROM labs.pendencias_estoque WHERE organizacao_id=? AND unidade_id=?
-            """).params(entrada.contexto().organizacaoId(),unidade.id()).query(Long.class).single() : 0;
-        return new PainelUnidade(unidade.nome(),indicadores,pendentes);
+            """).params(org,unidade.id()).query(Long.class).single() : 0;
+        long vencendo=temEstoque ? db.sql("""
+            SELECT count(*) FROM labs.registro
+            WHERE organizacao_id=? AND unidade_id=? AND rotina='reagentes' AND NOT encerrado
+              AND prazo BETWEEN ? AND ?
+            """).params(org,unidade.id(),hoje,hoje.plusDays(30)).query(Long.class).single() : 0;
+        boolean temMan=entrada.modulos().contains("manutencao_temperaturas");
+        long manHoje=temMan ? db.sql("""
+            SELECT count(*) FROM labs.registro
+            WHERE organizacao_id=? AND unidade_id=? AND rotina='equipamentos' AND NOT encerrado AND prazo=?
+            """).params(org,unidade.id(),hoje).query(Long.class).single() : 0;
+        long manSemana=temMan ? db.sql("""
+            SELECT count(*) FROM labs.registro
+            WHERE organizacao_id=? AND unidade_id=? AND rotina='equipamentos' AND NOT encerrado
+              AND prazo>? AND prazo<=?
+            """).params(org,unidade.id(),hoje,hoje.plusDays(7)).query(Long.class).single() : 0;
+        long cqMes=entrada.modulos().contains("controle_qualidade") ? db.sql("""
+            SELECT count(*) FROM (
+                SELECT DISTINCT ON (l.id) l.anulada,l.data
+                FROM labs.cq_leitura l JOIN labs.cq_referencia r ON r.id=l.referencia
+                WHERE r.organizacao_id=? AND r.unidade_id=?
+                ORDER BY l.id,l.revisao DESC
+            ) u WHERE NOT u.anulada AND u.data BETWEEN ? AND ?
+            """).params(org,unidade.id(),hoje.withDayOfMonth(1),hoje.withDayOfMonth(hoje.lengthOfMonth())).query(Long.class).single() : 0;
+        return new PainelUnidade(unidade.nome(),indicadores,pendentes,vencendo,manHoje,manSemana,cqMes,
+            temperatura==null ? 0 : temperatura.naoConformesMes(),
+            temperatura==null ? 0 : temperatura.calibracoesVencendo());
     }
 
     void validarUnidade(List<Unidade> permitidas, UUID id) {

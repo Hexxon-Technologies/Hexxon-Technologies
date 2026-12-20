@@ -40,11 +40,11 @@ function labRoute() {
   return match?.[1]
 }
 
-function goLab(view,pointId) {
-  navigate('product',view,pointId).catch(fail)
+function goLab(view,options) {
+  navigate('product',view,options).catch(fail)
 }
 
-function showLabView(entry,view,summary,pointId) {
+function showLabView(entry,view,summary,options) {
   const links=entry.integracoes
   const enabled={inicio:true,temperatura:entry.temperaturas,cobas:links.cobas,modulos:true}
   for (const [name,spec] of Object.entries(nativeViews)) enabled[name]=entry.modulos.includes(spec.module)
@@ -73,17 +73,17 @@ function showLabView(entry,view,summary,pointId) {
     renderDashboard(summary)
   }
   if (view==='temperatura') {
-    temperatura.open(pointId)
+    temperatura.open(options?.pointId,options?.filter)
   }
-  if (nativeViews[view]) openNative(view)
+  if (nativeViews[view]) openNative(view,options?.filter)
   if (view==='cobas') byId('showCobas').click()
   return view
 }
 
-function labAction(parent,text,view,pointId) {
+function labAction(parent,text,view,options) {
   const button=appendText(parent,'button',text)
-  button.className='lab-link'
-  button.onclick=()=>goLab(view,pointId)
+  button.className='hx-btn plain lab-link'
+  button.onclick=()=>goLab(view,options)
   return button
 }
 
@@ -107,6 +107,7 @@ function renderDashboard({temperatura:t,cobas,falhaTemperatura,entrada,rotinas})
   const available=Object.entries(nativeViews).filter(([,spec])=>entrada.modulos.includes(spec.module))
   if (available.length) {
     const quick=labPanel('activity','Rotinas · '+rotinas.unidade)
+    const alertas=[]
     for (const [name] of available) {
       const line=appendText(quick,'div','')
       line.className='lab-line'
@@ -114,13 +115,41 @@ function renderDashboard({temperatura:t,cobas,falhaTemperatura,entrada,rotinas})
       const counts=rotinas.indicadores.find(i=>i.rotina===name)
       const total=counts?.abertos || 0
       const late=counts?.atrasados || 0
-      const detail=appendText(line,'small',name==='reagentes'
-        ? total+(total===1?' lote':' lotes')+' · '+late+(late===1?' vencido':' vencidos')
-        : total+(total===1?' pendente':' pendentes')+' · '+late+' em atraso')
-      if (name==='reagentes' && rotinas.pendenciasEstoque) {
-        detail.append(' · '+rotinas.pendenciasEstoque+' para conferir')
+      let summaryText
+      if (name==='reagentes') {
+        summaryText=total+(total===1?' lote':' lotes')+' · '+late+(late===1?' vencido':' vencidos')
+        if (rotinas.lotesVencendo) summaryText+=' · '+rotinas.lotesVencendo+' vencem em 30 d'
+        if (rotinas.pendenciasEstoque) summaryText+=' · '+rotinas.pendenciasEstoque+' para conferir'
+        if (late) alertas.push(['Reagentes vencidos',late+(late===1?' lote vencido':' lotes vencidos'),'reagentes','late'])
+        if (rotinas.lotesVencendo) alertas.push(['Validade próxima (30 d)',rotinas.lotesVencendo+(rotinas.lotesVencendo===1?' lote':' lotes'),'reagentes','soon'])
+        if (rotinas.pendenciasEstoque) alertas.push(['Conciliação de estoque',rotinas.pendenciasEstoque+(rotinas.pendenciasEstoque===1?' pendência':' pendências'),'reagentes','review'])
+      } else if (name==='qualidade') {
+        summaryText=(rotinas.cqMes||0)+(rotinas.cqMes===1?' medição no mês':' medições no mês')+
+          (total?' · '+total+(total===1?' revisão':' revisões'):'')
+        if (late) alertas.push(['Revisões de CQ em atraso',late+(late===1?' documento':' documentos'),'qualidade','late'])
+      } else {
+        summaryText=total+(total===1?' agendada':' agendadas')+' · '+late+' em atraso'+
+          (rotinas.manutencoesSemana?' · '+rotinas.manutencoesSemana+' em 7 d':'')
+        if (late) alertas.push(['Manutenções em atraso',late+(late===1?' ficha':' fichas'),'equipamentos','late'])
+        if (rotinas.manutencoesHoje) alertas.push(['Manutenções de hoje',rotinas.manutencoesHoje+(rotinas.manutencoesHoje===1?' ficha':' fichas'),'equipamentos','today'])
+        if (rotinas.manutencoesSemana) alertas.push(['Manutenções nos próximos 7 dias',rotinas.manutencoesSemana+(rotinas.manutencoesSemana===1?' ficha':' fichas'),'equipamentos','week'])
       }
+      const detail=appendText(line,'small',summaryText)
       if (late) detail.className='late'
+    }
+    if (rotinas.tempNaoConformesMes) alertas.push(['Temperatura fora da faixa (mês)',rotinas.tempNaoConformesMes+(rotinas.tempNaoConformesMes===1?' desvio':' desvios'),'temperatura','NAO_CONFORME'])
+    if (rotinas.calibracoesVencendo) alertas.push(['Calibrações de termômetros (30 d)',rotinas.calibracoesVencendo+(rotinas.calibracoesVencendo===1?' ponto':' pontos'),'temperatura','expiring'])
+    if (alertas.length) {
+      const box=labPanel('workQueue','Atenção operacional')
+      for (const [titulo,detalhe,dest,filter] of alertas) {
+        const line=appendText(box,'div','')
+        line.className='lab-line'
+        const info=appendText(line,'div','')
+        appendText(info,'strong',titulo)
+        appendText(info,'small',detalhe)
+        const action=labAction(line,'Abrir →',dest,{filter})
+        action.setAttribute('aria-label','Abrir '+titulo.toLocaleLowerCase('pt-BR'))
+      }
     }
   }
   byId('emptyLabs').hidden=entrada.temperaturas || entrada.integracoes.cobas || available.length>0
@@ -146,7 +175,7 @@ function renderDashboard({temperatura:t,cobas,falhaTemperatura,entrada,rotinas})
       const label=appendText(line,'div','')
       appendText(label,'strong',point.nome)
       appendText(label,'small',point.codigo)
-      labAction(line,'Registrar →','temperatura',point.id)
+      labAction(line,'Registrar →','temperatura',{pointId:point.id})
     }
     const trend=labPanel('activity','Medições por dia')
     appendText(trend,'p','Temperatura · Últimos 7 dias')
@@ -190,7 +219,7 @@ function renderDashboard({temperatura:t,cobas,falhaTemperatura,entrada,rotinas})
 }
 
 for (const button of labButtons) button.onclick=()=>goLab(button.dataset.view)
-document.getElementById('quickReading').onclick=()=>goLab('temperatura','new')
+document.getElementById('quickReading').onclick=()=>goLab('temperatura',{pointId:'new'})
 document.getElementById('updateDashboard').onclick=()=>goLab('inicio')
 
 

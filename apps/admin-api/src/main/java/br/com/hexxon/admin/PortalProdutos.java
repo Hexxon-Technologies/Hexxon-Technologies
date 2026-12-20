@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 class PortalProdutos {
@@ -38,11 +40,12 @@ class PortalProdutos {
 
     record Dia(LocalDate data,long total) {}
     record Recente(String ponto,LocalTime hora,String responsavel) {}
-    record Resumo(LocalDate data,int ativos,List<Ponto> semRegistro,List<Dia> semana,List<Recente> recentes) {}
+    record Resumo(LocalDate data,int ativos,List<Ponto> semRegistro,List<Dia> semana,List<Recente> recentes,long naoConformesMes,long calibracoesVencendo) {}
     record Lote(int fichas,int retidas,int blocosRetidos) {}
     record Painel(Entrada entrada,Resumo temperatura,Lote cobas,boolean falhaTemperatura,RotinasLabs.PainelUnidade rotinas) {}
 
-    Painel painel(PortalCliente.Conta conta, UUID vinculo) {
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public Painel painel(PortalCliente.Conta conta, UUID vinculo) {
         var entrada=entrar(conta,vinculo,"labs");
         Lote cobas=null;
         if (entrada.integracoes().cobas()) {
@@ -50,7 +53,7 @@ class PortalProdutos {
             cobas=new Lote(lote.fichas().size(),lote.fichasRetidas(),lote.blocosRetidos());
         }
         Resumo resumoTemp=entrada.temperaturas() ? temperatura.resumoPainel(entrada.contexto()) : null;
-        return new Painel(entrada,resumoTemp,cobas,false,rotinas.resumo(entrada));
+        return new Painel(entrada,resumoTemp,cobas,false,rotinas.resumo(entrada,resumoTemp));
     }
 
     record Ponto(UUID id,String nome,String codigo) {}

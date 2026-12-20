@@ -190,7 +190,7 @@ window.addEventListener('popstate',()=>{
   navigate(labRoute()?'product':location.hash==='#acessos'?'rights':'home',labRoute()).catch(fail)
 })
 
-async function navigate(page,view='inicio',pointId) {
+async function navigate(page,view='inicio',options) {
   if (byId('area').hidden) { menu(false); return }
   clearDashboard()
   const revision = ++areaRevision
@@ -218,7 +218,7 @@ async function navigate(page,view='inicio',pointId) {
       if (url) byId(key).href=url
       else byId(key).removeAttribute('href')
     }
-    showLabView(entry,view,data.entrada?data:null,pointId)
+    showLabView(entry,view,data.entrada?data:null,options)
     routeTo(productRoutes[view])
     return
   }

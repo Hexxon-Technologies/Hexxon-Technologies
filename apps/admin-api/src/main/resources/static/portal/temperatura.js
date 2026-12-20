@@ -68,6 +68,8 @@ const temperatura=(()=>{
     for (const id of ['tempUnit','tempFilterPoint','tempStats','tempPending','tempList','tempChart','tempPointsList','tempFields','tempNotice','tempError','tempContext'])
       el(id)?.replaceChildren()
     if (el('tempFilterStatus')) el('tempFilterStatus').value=''
+    el('tempMonth').value=''
+    el('tempPointFilter').value='active'
     if (el('tempPointSearch')) el('tempPointSearch').value=''
     if (el('tempShowCancelled')) el('tempShowCancelled').checked=false
     el('tempPending').hidden=true
@@ -76,11 +78,12 @@ const temperatura=(()=>{
 
   function currentMonth(today) { return today.slice(0,7) }
 
-  async function open(pointId) {
+  async function open(pointId,filter) {
     const work=el('tempWork')
     work.hidden=false
-    tab='medicoes'
-    setTab('medicoes')
+    if (filter==='NAO_CONFORME') el('tempFilterStatus').value=filter
+    if (filter==='expiring') el('tempPointFilter').value=filter
+    setTab(filter==='expiring'?'pontos':'medicoes')
     await load(null,'',pointId)
   }
 
