@@ -25,6 +25,7 @@ function labsShell(active) {
 }
 
 function clearDashboard() {
+  conversa.reset()
   resetNative()
   temperatura.reset()
   relatorios.reset()

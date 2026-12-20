@@ -3,7 +3,7 @@
 // Componentes comuns ao painel administrativo e à área da equipe.
 const centrais=(()=>{
   const sources={
-    ia_cq:'Assistência de CQ',ia_visor:'Leitura do visor',organizacao:'Organização',medicoes:'Medições de CQ',referencias:'Referências',
+    ia_chat:'Chat do Labs',ia_voz:'Voz',ia_causas:'Investigação de CQ',ia_cq:'Assistência de CQ',ia_visor:'Leitura do visor',organizacao:'Organização',medicoes:'Medições de CQ',referencias:'Referências',
     pendencias:'Pendências de CQ',importacoes:'Importações de CQ',qualidade:'Revisões documentais',
     hematologia:'Hematologia',sedimento:'Sedimento',documentos:'Relatórios de CQ',
     relatorios:'Relatórios V2',estoque_legado:'Estoque do LabBio',reagentes:'Reagentes',equipamentos:'Equipamentos',temperatura:'Temperatura'
@@ -103,7 +103,7 @@ const centrais=(()=>{
             if (id==='organizacao' && !data.organizacao) continue
             const module=({ia_visor:'manutencao_temperaturas',estoque_legado:'estoque_reagentes',reagentes:'estoque_reagentes',temperatura:'manutencao_temperaturas',
               equipamentos:'manutencao_temperaturas'})[id] || 'controle_qualidade'
-            if (modules && !['organizacao','relatorios'].includes(id) && !modules.includes(module)) continue
+            if (modules && !['organizacao','relatorios','ia_chat','ia_voz'].includes(id) && !modules.includes(module)) continue
             source.add(new Option(label,id))
           }
         }

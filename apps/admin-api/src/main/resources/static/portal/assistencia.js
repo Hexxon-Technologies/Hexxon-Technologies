@@ -230,6 +230,7 @@ const assistencia=(()=>{
         if (!host.isConnected) return
         notice.textContent=''
         render(body,data,ref)
+        if (data.sinalizadas) conversa.investigar(body,rows,{unidade,referencia:ref.id,inicio:inicio||null,fim:fim||null,versoes})
         run.textContent='Ocultar análise'
         run.setAttribute('aria-expanded','true')
       } catch(e) {

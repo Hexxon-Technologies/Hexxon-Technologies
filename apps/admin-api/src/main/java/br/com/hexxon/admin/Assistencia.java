@@ -29,7 +29,7 @@ class Assistencia {
     record Resumo(int medicoes,int sinalizadas,int pendentes,LocalDate primeira,LocalDate ultima,
                   List<Frequencia> sinais,Ajuste tendencia) {}
 
-    private UUID registrar(PortalCliente.Contexto c,UUID unidade,UUID alvo,String recurso,String resultado) {
+    UUID registrar(PortalCliente.Contexto c,UUID unidade,UUID alvo,String recurso,String resultado) {
         return db.sql("""
             INSERT INTO labs.assistencia_evento(organizacao_id,unidade_id,vinculo_id,alvo,recurso,resultado)
             VALUES (?,?,?,?,?,?) RETURNING id
@@ -55,10 +55,7 @@ class Assistencia {
         var c=rotinas.qualidade(conta,vinculo,recorte.unidade());
         var linhas=qualidade.serie(conta,vinculo,recorte.unidade(),recorte.referencia(),
             recorte.inicio(),recorte.fim()).resultados();
-        if (!linhas.stream().map(x->new Qualidade.RevisaoItem(x.atual().id(),x.atual().revisao()))
-                .toList().equals(recorte.versoes()))
-            throw new Falha(CONFLICT,"A série mudou. Atualize as medições antes de analisar.");
-        Qualidade.exigir(!linhas.isEmpty(),"Nenhuma medição ativa para analisar.");
+        conferir(linhas,recorte);
         var contagens=new LinkedHashMap<String,Frequencia>();
         int sinalizadas=0,pendentes=0;
         for (var linha:linhas) {
@@ -75,6 +72,13 @@ class Assistencia {
         registrar(c,recorte.unidade(),recorte.referencia(),"serie_cq","resumo");
         return new Resumo(linhas.size(),sinalizadas,pendentes,linhas.getFirst().atual().data(),
             linhas.getLast().atual().data(),List.copyOf(contagens.values()),ajuste);
+    }
+
+    static void conferir(List<Qualidade.Resultado> linhas,Recorte recorte) {
+        if (!linhas.stream().map(x->new Qualidade.RevisaoItem(x.atual().id(),x.atual().revisao()))
+                .toList().equals(recorte.versoes()))
+            throw new Falha(CONFLICT,"A série mudou. Atualize as medições antes de analisar.");
+        Qualidade.exigir(!linhas.isEmpty(),"Nenhuma medição ativa para analisar.");
     }
 
     // Regressão linear por ordem de medição. Não extrapola datas nem altera o motor de CQ.

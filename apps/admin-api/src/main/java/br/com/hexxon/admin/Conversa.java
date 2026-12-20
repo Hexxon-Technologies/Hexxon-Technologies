@@ -1,0 +1,196 @@
+package br.com.hexxon.admin;
+
+import br.com.hexxon.admin.GestaoEmpresaService.Falha;
+import java.util.*;
+import java.time.LocalDate;
+import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+import static org.springframework.http.HttpStatus.*;
+import static br.com.hexxon.admin.Qualidade.exigir;
+
+@RestController
+@RequestMapping("/portal/api/contextos/{vinculo}/produtos/labs/assistente")
+class Conversa {
+    private final PortalCliente portal;
+    private final RotinasLabs rotinas;
+    private final Assistencia eventos;
+    private final InvestigacaoCQ investigacao;
+    private final JdbcClient db;
+
+    Conversa(PortalCliente portal,RotinasLabs rotinas,Assistencia eventos,InvestigacaoCQ investigacao,JdbcClient db) {
+        this.portal=portal;
+        this.rotinas=rotinas;
+        this.eventos=eventos;
+        this.investigacao=investigacao;
+        this.db=db;
+    }
+
+    record Audio(UUID unidade,byte[] pcm) {}
+    record Turno(String pergunta,String resposta) {}
+    record Pedido(UUID unidade,String pergunta,List<Turno> historico,InvestigacaoCQ.Pedido caso) {}
+    record Resposta(boolean gerada,String texto,List<String> fontes) {}
+
+    private PortalCliente.Area acesso(PortalCliente.Conta conta,UUID vinculo) {
+        var area=portal.area(conta,vinculo);
+        if (area.modulosLabs().isEmpty()) throw new Falha(FORBIDDEN,"Labs indisponível para este vínculo.");
+        return area;
+    }
+
+    @GetMapping("/unidades")
+    public List<RotinasLabs.Unidade> unidades(@AuthenticationPrincipal PortalCliente.Conta conta,@PathVariable UUID vinculo) {
+        return rotinas.unidades(acesso(conta,vinculo).contexto());
+    }
+
+    @PostMapping("/voz")
+    public Map<String,String> voz(@AuthenticationPrincipal PortalCliente.Conta conta,@PathVariable UUID vinculo,
+                                 @RequestBody Audio audio) {
+        var c=acesso(conta,vinculo).contexto();
+        rotinas.validarUnidade(rotinas.unidades(c),audio.unidade());
+        var texto=MotoresIA.transcrever(audio.pcm());
+        eventos.registrar(c,audio.unidade(),audio.unidade(),"voz",texto.isBlank()?"sem_leitura":"transcrito");
+        return Map.of("texto",texto);
+    }
+
+    @PostMapping("/causas")
+    public InvestigacaoCQ.Caso causas(@AuthenticationPrincipal PortalCliente.Conta conta,@PathVariable UUID vinculo,
+                                      @RequestBody InvestigacaoCQ.Pedido pedido) {
+        exigir(pedido.serie()!=null,"Escolha a série.");
+        var unidade=pedido.serie().unidade();
+        var c=rotinas.qualidade(conta,vinculo,unidade);
+        var caso=investigacao.investigar(conta,vinculo,unidade,pedido);
+        eventos.registrar(c,unidade,pedido.medicao(),"causas","investigacao");
+        return caso;
+    }
+
+    static String trecho(String s,int limite) {
+        exigir(s!=null && !s.isBlank() && s.length()<=limite,"Confira o tamanho da mensagem.");
+        return s.replaceAll("[\\p{Cntrl}<>|]"," ").strip();
+    }
+
+    static Set<String> assuntos(String pergunta) {
+        String t=java.text.Normalizer.normalize(pergunta.toLowerCase(Locale.ROOT),java.text.Normalizer.Form.NFD)
+            .replaceAll("\\p{M}","");
+        var origens=new LinkedHashSet<String>();
+        if (t.matches(".*(lote|reagente|frasco).*")) origens.add("Reagente");
+        if (t.matches(".*(equipamento|patrimonio|manutenc|calibr).*")) origens.add("Equipamento");
+        if (t.contains("calibr")) origens.add("Pós-calibração");
+        if (t.matches(".*(temperatura|termic|armazenamento|umidade).*")) origens.add("Temperatura");
+        if (t.matches(".*(historico|recorrencia|repeti|rodada).*")) origens.add("Histórico da referência");
+        return origens;
+    }
+
+    @PostMapping("/chat")
+    public Resposta conversar(@AuthenticationPrincipal PortalCliente.Conta conta,@PathVariable UUID vinculo,
+                              @RequestBody Pedido pedido) {
+        var area=acesso(conta,vinculo);
+        var c=area.contexto();
+        var unidade=pedido.unidade();
+        rotinas.validarUnidade(rotinas.unidades(c),unidade);
+        String pergunta=trecho(pedido.pergunta(),400);
+        exigir(pedido.historico()!=null && pedido.historico().size()<=2,"Abra uma nova conversa.");
+        var fontes=new ArrayList<String>();
+        var guia=new ArrayList<String>();
+        if (pedido.caso()!=null) {
+            var caso=investigacao.investigar(conta,vinculo,unidade,pedido.caso());
+            var foco=assuntos(pergunta);
+            fontes.add("Medição de "+caso.data().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))+
+                " · "+String.join(", ",caso.sinais()));
+            for (var e:caso.evidencias()) {
+                if (!foco.isEmpty() && !foco.contains(e.origem())) continue;
+                fontes.add(e.origem()+" · "+e.registro());
+                guia.add(e.pergunta());
+            }
+            if (guia.isEmpty()) guia.add("Não há evidência disponível sobre esse assunto no recorte autorizado.");
+        } else {
+            var org=c.organizacaoId();
+            LocalDate hoje=LocalDate.now();
+            if (area.modulosLabs().contains("controle_qualidade")) {
+                long total=db.sql("""
+                    SELECT count(*) FROM (SELECT DISTINCT ON (l.id) l.anulada,l.data
+                    FROM labs.cq_leitura l JOIN labs.cq_referencia r ON r.id=l.referencia
+                    WHERE r.organizacao_id=? AND r.unidade_id=? ORDER BY l.id,l.revisao DESC) a
+                    WHERE NOT anulada AND data BETWEEN ? AND ?
+                    """).params(org,unidade,hoje.withDayOfMonth(1),hoje).query(Long.class).single();
+                fontes.add("Medições de CQ no mês até hoje · "+total);
+                guia.add("Em Controle de qualidade, selecione a referência, clique em Analisar série e investigue um sinal em Investigar causas.");
+            }
+            if (area.modulosLabs().contains("estoque_reagentes")) {
+                fontes.add("Lotes ativos vencidos · "+db.sql("""
+                    SELECT count(*) FROM labs.registro WHERE organizacao_id=? AND unidade_id=?
+                    AND rotina='reagentes' AND NOT encerrado AND prazo<?
+                    """).params(org,unidade,hoje).query(Long.class).single());
+                guia.add("Em Reagentes, confira a validade e a movimentação do lote.");
+            }
+            if (area.modulosLabs().contains("manutencao_temperaturas")) {
+                fontes.add("Manutenções em atraso · "+db.sql("""
+                    SELECT count(*) FROM labs.registro WHERE organizacao_id=? AND unidade_id=?
+                    AND rotina='equipamentos' AND NOT encerrado AND prazo<?
+                    """).params(org,unidade,hoje).query(Long.class).single());
+                fontes.add("Desvios de temperatura no mês até hoje · "+db.sql("""
+                    SELECT count(*) FROM labs.temperatura_medicao WHERE organizacao_id=? AND unidade_id=?
+                    AND NOT anulada AND situacao='NAO_CONFORME' AND data BETWEEN ? AND ?
+                    """).params(org,unidade,hoje.withDayOfMonth(1),hoje).query(Long.class).single());
+                guia.add("Em Temperatura, clique em Registrar medição, escolha o ponto, digite mínima e máxima ou use Ler fotos do visor. Confira antes de salvar. Em Equipamentos, consulte a agenda.");
+            }
+            guia.add("No Assistente, clique em Falar e diga Abrir seguido do nome de uma tela. Clique em Parar, confira o texto e confirme em Abrir tela.");
+        }
+        var prompt=new StringBuilder("""
+            <|im_start|>system
+            Você é o assistente do software Hexxon Labs. Responda em português brasileiro, em até três frases.
+            Use apenas os dados e o guia abaixo. Se faltar informação, diga o que falta.
+            Não execute ações. Não dê orientação clínica, não autorize liberações nem afirme causas.
+            """);
+        if (pedido.caso()!=null) {
+            prompt.append("Escolha a fonte mais relevante para a pergunta. Responda somente com o número da fonte.\n")
+                .append(fontes.getFirst()).append('\n');
+            for(int i=1;i<fontes.size();i++)
+                prompt.append(i).append(". ").append(trecho(fontes.get(i),500)).append(" ").append(guia.get(i-1)).append('\n');
+        } else {
+            for(String linha:fontes) prompt.append(trecho(linha,500)).append('\n');
+            prompt.append(String.join("\n",guia));
+        }
+        prompt.append("<|im_end|>\n");
+        for (var t:pedido.historico()) {
+            exigir(t!=null,"Turno inválido.");
+            String anterior=trecho(t.pergunta(),400),resposta=trecho(t.resposta(),600);
+            // Uma nova pergunta sobre uma única fonte não deve herdar hipóteses de outras origens.
+            if (pedido.caso()!=null && fontes.size()==2) continue;
+            prompt.append("<|im_start|>user\n").append(anterior).append("<|im_end|>\n<|im_start|>assistant\n")
+                .append(resposta).append("<|im_end|>\n");
+        }
+        prompt.append("<|im_start|>user\n").append(pergunta).append(" /no_think<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n");
+        String texto;
+        boolean gerada=false;
+        try {
+            if (pedido.caso()!=null && fontes.size()==1) throw new Falha(SERVICE_UNAVAILABLE,"Sem evidências.");
+            if (pedido.caso()!=null) {
+                String escolha=MotoresIA.gerar(prompt.toString(),fontes.size()-1);
+                texto=orientar(escolha,fontes,guia);
+            } else texto=MotoresIA.gerar(prompt.toString(),0);
+            gerada=true;
+        } catch (Falha f) {
+            if (f.status!=SERVICE_UNAVAILABLE && f.status!=TOO_MANY_REQUESTS) throw f;
+            texto=String.join("\n",guia);
+            if (pedido.caso()!=null && fontes.size()==2) texto=fontes.getLast()+"\n"+texto;
+        }
+        var atual=acesso(conta,vinculo);
+        if (!atual.modulosLabs().containsAll(area.modulosLabs())) throw new Falha(FORBIDDEN,"Confira os acessos.");
+        rotinas.validarUnidade(rotinas.unidades(atual.contexto()),unidade);
+        eventos.registrar(c,unidade,pedido.caso()==null?unidade:pedido.caso().medicao(),"chat",gerada?"gerado":"guia");
+        return new Resposta(gerada,texto,fontes);
+    }
+
+    static String orientar(String escolha,List<String> fontes,List<String> guia) {
+        if (!escolha.matches("[1-9]") || Integer.parseInt(escolha)>guia.size())
+            throw new Falha(SERVICE_UNAVAILABLE,"Seleção inválida.");
+        int i=Integer.parseInt(escolha);
+        return fontes.get(i)+"\n\nPara investigar · "+guia.get(i-1);
+    }
+
+    @ExceptionHandler(Falha.class)
+    ResponseEntity<Map<String,String>> falha(Falha f) {
+        return ResponseEntity.status(f.status).body(Map.of("erro",f.getMessage()));
+    }
+}

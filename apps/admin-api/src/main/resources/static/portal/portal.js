@@ -115,6 +115,7 @@ function brand(c) {
 }
 
 function resetArea() {
+  conversa.reset()
   temperatura.reset()
   relatorios.reset()
   institucional.reset()

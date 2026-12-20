@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+mkdir -p /opt/hexxon/ia
+cd /opt/hexxon/ia
+baixar() {
+    curl -fsSL --retry 3 --max-time 300 "$1" -o "$2"
+    echo "$3  $2" | sha256sum -c -
+}
+case "$(uname -m)" in
+    x86_64) arq=x64; hash=d631ae492143ce7c059d2625c33a729a91aa22a75b2c14392dee2ccea6b79ecb ;;
+    aarch64) arq=arm64; hash=26f4b72cd67496696aa20777aa7920829bc33f42b44e5841a2d013d00f2e9500 ;;
+    *) exit 1 ;;
+esac
+baixar "https://github.com/ggml-org/llama.cpp/releases/download/b13559/llama-b13559-bin-ubuntu-$arq.tar.gz" llama.tar.gz "$hash"
+tar -xzf llama.tar.gz
+rm llama.tar.gz
+llama-b13559/llama-completion --version
+python3 -m venv py
+py/bin/pip install --no-cache-dir --only-binary=:all: pywhispercpp==1.5.1 numpy==2.2.6
+py/bin/python3 -c 'from pywhispercpp.model import Model'
+baixar https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/resolve/50968a4468ef4233ed78cd7c3de230dd1d61a56b/Qwen3-0.6B-Q4_K_M.gguf chat.gguf ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a
+baixar https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base-q5_1.bin voz.bin 422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898

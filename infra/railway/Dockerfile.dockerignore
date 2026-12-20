@@ -7,3 +7,5 @@
 !infra/railway/migrar
 **/.DS_Store
 **/.env*
+!infra/railway/instalar-ia
+!infra/railway/voz.py

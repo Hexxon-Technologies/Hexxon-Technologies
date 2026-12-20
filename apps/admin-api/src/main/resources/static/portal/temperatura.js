@@ -479,6 +479,7 @@ const temperatura=(()=>{
       photos.querySelector('[name=fotoMax]').focus()
     },'plain')
     openPhoto.classList.add('ia-atalho')
+    conversa.ditado(fields,state.unidade,pointSelect)
     const t1=pair(fields)
     const minIn=field(t1,'tempMin','Mínima OUT (°C)','number',r?.tempMin??'',true)
     const maxIn=field(t1,'tempMax','Máxima OUT (°C)','number',r?.tempMax??'',true)

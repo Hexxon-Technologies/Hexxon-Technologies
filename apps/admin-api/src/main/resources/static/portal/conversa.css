@@ -1,0 +1,35 @@
+#workspace #chatLabs {
+  width:min(500px,100%);padding:0 var(--hx-panel-space);background:var(--hx-surface);
+  grid-template-rows:auto auto minmax(0,1fr) auto;overflow:hidden
+}
+#chatLabs[open] {display:grid}
+#chatLabs>.hx-row {padding-top:var(--hx-md)}
+#chatLabs .chat-topo {display:flex;align-items:center;gap:var(--hx-sm);padding-block:var(--hx-md);border-bottom:1px solid var(--hx-line)}
+#chatLabs .chat-topo select,.chat-causa select {flex:1;min-width:0;max-width:100%;text-overflow:ellipsis}
+#chatLabs .chat-corpo {overflow:auto;overscroll-behavior:contain;padding:var(--hx-md) 2px}
+#chatLabs .chat-inicio {padding-block:var(--hx-lg)}
+#chatLabs .chat-inicio h3 {font-size:24px;letter-spacing:-.025em;margin-top:var(--hx-md)}
+#chatLabs .chat-inicio button {display:block;margin-top:var(--hx-sm);text-align:left}
+#chatLabs .chat-inicio p {margin-bottom:var(--hx-lg)}
+#chatLabs .chat-entrada {border-top:1px solid var(--hx-line);padding-block:var(--hx-md)}
+#chatLabs textarea,.chat-ditado textarea {display:block;resize:none;width:100%;margin-block:var(--hx-sm)}
+#chatLabs .chat-pergunta {background:var(--hx-soft);border-radius:var(--hx-panel-radius);padding:var(--hx-md);margin-left:10%;white-space:pre-wrap}
+#chatLabs .chat-resposta {padding-block:var(--hx-md) var(--hx-lg);white-space:pre-line}
+#chatLabs .chat-resposta strong,.chat-hipotese {color:var(--hx-accent)}
+#chatLabs .chat-resposta details {font-size:14px;margin-top:var(--hx-sm);border-left:2px solid var(--hx-line);padding-left:var(--hx-md)}
+#chatLabs .chat-resposta details p {font-size:14px}
+#workspace .chat-aviso:not(:empty) {color:var(--hx-accent);font-weight:560;margin-bottom:var(--hx-sm)}
+#workspace .chat-causa {margin-top:var(--hx-md);border-top:1px solid var(--hx-line)}
+.chat-causa .hx-group {margin-block:var(--hx-md)}
+.chat-causa article {padding-block:var(--hx-md);border-top:1px solid var(--hx-line)}
+.chat-causa article:first-of-type {margin-top:var(--hx-md)}
+.chat-hipotese {font-weight:550}
+#chatLabs [aria-pressed=true],.chat-ditado [aria-pressed=true] {color:var(--hx-danger);border-color:currentColor}
+@media (max-width:560px) {
+  #workspace #chatLabs {padding-inline:var(--hx-md)}
+  #workspace #chatLabs button {width:auto;padding-inline:12px}
+  #chatLabs .chat-inicio {padding-block:var(--hx-sm)}
+  #chatLabs .chat-inicio h3 {font-size:21px}
+  .chat-causa select {flex-basis:100%}
+}
+@media print {#chatLabs {display:none!important}}
