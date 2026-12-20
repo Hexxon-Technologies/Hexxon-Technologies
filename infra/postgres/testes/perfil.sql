@@ -43,3 +43,6 @@ GRANT SELECT, INSERT ON labs.cq_importacao TO hx_cadastro;
 GRANT SELECT ON labs.historico_estoque, labs.pendencias_estoque TO hx_cadastro;
 GRANT SELECT, INSERT ON labs.conciliacao_estoque TO hx_cadastro;
 GRANT UPDATE (modelo,serie,manutencao_tipo,manutencao_tecnico,manutencao_data,manutencao_anulada) ON labs.registro TO hx_cadastro;
+GRANT SELECT, INSERT, UPDATE ON labs.temperatura_ponto, labs.temperatura_medicao TO hx_cadastro;
+GRANT SELECT, INSERT ON labs.temperatura_evento TO hx_cadastro;
+GRANT USAGE, SELECT ON SEQUENCE labs.temperatura_evento_id_seq TO hx_cadastro;

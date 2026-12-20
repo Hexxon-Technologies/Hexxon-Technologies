@@ -115,8 +115,7 @@ function brand(c) {
 }
 
 function resetArea() {
-  clearForm()
-  byId("exports").hidden=true
+  temperatura.reset()
   areaRevision++
   display('home')
   brand(null)
@@ -124,9 +123,9 @@ function resetArea() {
   byId('labLinks').open = false
   byId('labLinks').hidden = true
   for (const key of ['labBio','temperatureLab']) byId(key).removeAttribute('href')
-  for (const key of ['contractResult','temperature','cobas','permissions','modules','company','role','scope','labs','error'])
+  for (const key of ['contractResult','cobas','permissions','modules','company','role','scope','labs','error'])
     byId(key).replaceChildren()
-  byId('temperature').hidden = byId('cobas').hidden = true
+  byId('cobas').hidden = true
   return areaRevision
 }
 
@@ -193,15 +192,11 @@ window.addEventListener('popstate',()=>{
 
 async function navigate(page,view='inicio',pointId) {
   if (byId('area').hidden) { menu(false); return }
-  clearForm()
-  byId("exports").hidden=true
   clearDashboard()
-  byId('showTemperature').disabled=false
   const revision = ++areaRevision
   byId('error').textContent=''
-  byId('temperature').replaceChildren()
   byId('cobas').replaceChildren()
-  byId('temperature').hidden = byId('cobas').hidden = true
+  byId('cobas').hidden = true
   byId('contractResult').textContent=''
   if (page==='product') {
     const base = 'contextos/'+byId('context').value
@@ -239,160 +234,7 @@ function fail(err) {
   byId('error').scrollIntoView({block:'nearest'})
 }
 
-const labForm = byId('writeLab')
-const point = byId('point')
-let submission
-let labRevision = 0
 function labsPath() { return 'contextos/'+byId('context').value+'/produtos/labs/' }
-
-function clearForm() {
-  labRevision++
-  labForm.hidden = true
-  labForm.reset()
-  for (const input of labForm.querySelectorAll('input')) input.disabled=false
-  point.replaceChildren()
-  byId('labNotice').textContent=''
-  byId('labHint').textContent=''
-  byId('newReading').disabled=false
-  byId('saveLab').disabled=false
-  byId('changeLabForm').disabled=false
-  byId('cancelLab').disabled=false
-  submission=null
-}
-
-function formMode(createPoint) {
-  submission=crypto.randomUUID()
-  byId('pointLabel').hidden=point.disabled=createPoint
-  byId('newPoint').hidden=byId('newPoint').disabled=!createPoint
-  byId('changeLabForm').hidden=!point.options.length
-  byId('changeLabForm').textContent=createPoint?'Voltar à medição':'Novo ponto'
-  byId('labTitle').textContent=createPoint?'Cadastrar ponto':'Registrar medição'
-  byId('saveLab').textContent=createPoint?'Salvar ponto':'Salvar medição'
-  byId('labHint').textContent=createPoint?'Informe os limites do ponto em graus Celsius.'
-    :'Data e hora do registro automáticas · '+session.email
-  byId('low').value=byId('high').value=''
-  labForm.hidden=false
-  byId('newReading').disabled=true
-  if (createPoint) byId('pointName').focus()
-  else point.focus()
-}
-byId('changeLabForm').onclick=()=>formMode(!point.disabled)
-byId('cancelLab').onclick=()=>{ clearForm(); byId('newReading').focus() }
-
-byId('newReading').onclick=()=>beginReading()
-async function beginReading(pointId){
-  clearForm()
-  const revision=labRevision
-  byId('newReading').disabled=true
-  byId('error').textContent=''
-  try {
-    const points=await api(labsPath()+'pontos')
-    if (revision!==labRevision) return
-    for (const p of points) point.add(new Option(p.nome+' · '+p.codigo,p.id))
-    if (pointId && pointId!=='new') {
-      if (!points.some(p=>p.id===pointId)) {
-        byId('labNotice').textContent='Ponto indisponível. Atualize a visão geral.'
-        byId('newReading').disabled=false
-        return
-      }
-      point.value=pointId
-    }
-    if (!points.length) byId('labNotice').textContent='Cadastre o primeiro ponto para registrar uma medição.'
-    formMode(!points.length)
-  } catch (err) {
-    if (revision===labRevision) { byId('newReading').disabled=false; fail(err) }
-  }
-}
-
-labForm.onsubmit=async e=>{
-  e.preventDefault()
-  if (labForm.hidden || byId('saveLab').disabled) return
-  const revision=labRevision
-  const creating=point.disabled
-  const data={envio:submission,minima:byId('low').valueAsNumber,maxima:byId('high').valueAsNumber}
-  const notice=byId('labNotice')
-  if (data.minima>data.maxima) {
-    notice.textContent='A mínima deve ser menor ou igual à máxima.'
-    byId('low').focus()
-    return
-  }
-  if (creating) Object.assign(data,{nome:byId('pointName').value.trim(),
-    codigo:byId('pointCode').value.trim().toUpperCase(),categoria:byId('category').value})
-  else data.ponto=point.value
-  const actions=[...labForm.querySelectorAll('button,input')]
-  if (!creating) actions.push(point)
-  actions.forEach(b=>b.disabled=true)
-  notice.textContent='Salvando…'
-  try {
-    const receipt=await api(labsPath()+(creating?'pontos':'temperaturas'),data)
-    if (revision!==labRevision) return
-    if (creating) {
-      point.add(new Option(data.nome+' · '+data.codigo,receipt.id))
-      point.value=receipt.id
-      actions.forEach(b=>b.disabled=false)
-      formMode(false)
-      notice.textContent='Ponto cadastrado. Informe a medição.'
-      byId('low').focus()
-    } else {
-      clearForm()
-      notice.textContent='Medição registrada.'
-      await byId('showTemperature').onclick()
-    }
-  } catch (err) {
-    if (revision!==labRevision) return
-    if ([403,404].includes(err.status)) fail(err)
-    else notice.textContent=err.message
-  } finally {
-    if (revision===labRevision) actions.forEach(b=>b.disabled=false)
-  }
-}
-
-for (const button of document.querySelectorAll('[data-format]')) button.onclick=async()=>{
-  const revision=areaRevision
-  const format=button.dataset.format
-  button.disabled=true
-  try {
-    const file=await api(labsPath()+'temperaturas/'+format,undefined,true)
-    if (revision!==areaRevision) return
-    const link=document.createElement('a')
-    link.href=URL.createObjectURL(file)
-    link.download='temperaturas.'+format
-    link.click()
-    setTimeout(()=>URL.revokeObjectURL(link.href),30000)
-  } catch(err) {
-    if (revision===areaRevision) fail(err)
-  } finally { button.disabled=false }
-}
-
-let historyRevision=0
-byId('showTemperature').onclick = async () => {
-  const request=++historyRevision
-  byId('exports').hidden=true
-  const revision = areaRevision
-  const section = byId('temperature')
-  section.hidden = false
-  section.textContent = 'Consultando histórico…'
-  byId('error').textContent=''
-  byId('showTemperature').disabled = true
-  try {
-    const rows = await api(labsPath()+'temperaturas')
-    if (revision!==areaRevision || request!==historyRevision) return
-    byId('exports').hidden=!rows.length
-    section.textContent = rows.length ? '' : 'Nenhuma medição registrada neste mês.'
-    const degrees = n => n==null ? '—' : n.toLocaleString('pt-BR')+' °C'
-    for (const row of rows) {
-      const line = appendText(section,'div','')
-      const place = appendText(line,'div','')
-      appendText(place,'strong',row.ponto)
-      appendText(place,'small',row.data.split('-').reverse().join('/')+' · '+(row.hora?.slice(0,5) || '—'))
-      if (row.responsavel) appendText(place,'small',row.responsavel)
-      appendText(line,'span','Mín. '+degrees(row.minima)+' · Máx. '+degrees(row.maxima))
-    }
-  } catch (err) {
-    if (revision===areaRevision && request===historyRevision) { section.hidden=true; fail(err) }
-  } finally { if (request===historyRevision) byId('showTemperature').disabled=false }
-}
-
 
 byId('toggle').onclick = () => changeMode(mode==='login'?'aceitar':'login')
 byId('loginForm').onsubmit = async e => {

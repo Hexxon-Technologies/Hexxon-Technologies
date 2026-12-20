@@ -26,6 +26,7 @@ function labsShell(active) {
 
 function clearDashboard() {
   resetNative()
+  temperatura.reset()
   for (const id of ['metricsLabs','workQueue','activity','dashboardStatus']) byId(id).replaceChildren()
   byId('emptyLabs').hidden=true
 }
@@ -63,8 +64,7 @@ function showLabView(entry,view,summary,pointId) {
   byId('dashboard').hidden=byId('dashboardActions').hidden=view!=='inicio'
   byId('quickReading').hidden=!entry.temperaturas
   byId('catalog').hidden=view!=='modulos'
-  byId('routines').hidden=view!=='temperatura' && view!=='cobas'
-  byId('tempRow').hidden=view!=='temperatura'
+  byId('routines').hidden=view!=='cobas'
   byId('cobasRow').hidden=view!=='cobas'
   byId('labLinks').open=false
   byId('viewTitle').focus({preventScroll:true})
@@ -73,8 +73,7 @@ function showLabView(entry,view,summary,pointId) {
     renderDashboard(summary)
   }
   if (view==='temperatura') {
-    if (pointId) beginReading(pointId)
-    else byId('showTemperature').click()
+    temperatura.open(pointId)
   }
   if (nativeViews[view]) openNative(view)
   if (view==='cobas') byId('showCobas').click()

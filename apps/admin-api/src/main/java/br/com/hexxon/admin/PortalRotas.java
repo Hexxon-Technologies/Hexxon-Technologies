@@ -141,6 +141,11 @@ class PortalRotas {
         return Map.of("id",rotinas.registrar(conta,vinculo,rotina,pedido));
     }
 
+    @ExceptionHandler(org.springframework.dao.DuplicateKeyException.class)
+    ResponseEntity<Map<String,String>> repetido() {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("erro","Cadastro ou envio já registrado. Atualize a lista."));
+    }
+
     @ExceptionHandler(GestaoEmpresaService.Falha.class)
     ResponseEntity<Map<String,String>> falha(GestaoEmpresaService.Falha f) {
         return ResponseEntity.status(f.status).body(Map.of("erro",f.getMessage()));

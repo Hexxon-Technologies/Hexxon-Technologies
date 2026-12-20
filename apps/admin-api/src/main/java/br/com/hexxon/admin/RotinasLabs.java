@@ -33,7 +33,8 @@ class RotinasLabs {
                   String temperatura,String localizacao,String fornecedor,LocalDate recebimento,LocalDate abertura,
                   LocalDate data,Long estornoDe,String motivo) {}
     private static final Map<String,String> MODULOS=Map.of("qualidade","controle_qualidade",
-        "reagentes","estoque_reagentes","equipamentos","manutencao_temperaturas");
+        "reagentes","estoque_reagentes","equipamentos","manutencao_temperaturas",
+        "temperatura","manutencao_temperaturas");
     private final PortalCliente portal;
     private final JdbcClient db;
     private final EstoqueReagentes estoque;

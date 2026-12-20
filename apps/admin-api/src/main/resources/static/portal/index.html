@@ -8,9 +8,11 @@
   <link rel="stylesheet" href="/painel.css">
   <link rel="stylesheet" href="/portal/portal.css">
   <link rel="stylesheet" href="/portal/manutencao.css">
+  <link rel="stylesheet" href="/portal/temperatura.css">
   <script defer src="/portal/qualidade.js"></script>
   <script defer src="/portal/estoque.js"></script>
   <script defer src="/portal/manutencao.js"></script>
+  <script defer src="/portal/temperatura.js"></script>
   <script defer src="/portal/rotinas.js"></script>
   <script defer src="/portal/labs.js"></script>
   <script defer src="/portal/portal.js"></script>
@@ -197,41 +199,77 @@
                 </form>
               </dialog>
             </section>
-            <div id="routines" class="hx-panel" hidden>
-                <div id="tempRow" hidden>
-                  <div class="split">
-                    <div><h3>Controle de temperatura</h3><p>Registros da unidade · Mês atual</p></div>
-                    <div class="lab-actions">
-                      <button id="showTemperature">Consultar temperaturas</button>
-                      <button id="newReading" class="primary">Registrar medição</button>
-                    </div>
-                  </div>
-                  <p id="labNotice" role="status"></p>
-                  <form id="writeLab" hidden>
-                    <div class="split"><h4 id="labTitle">Registrar medição</h4><button type="button" id="changeLabForm">Novo ponto</button></div>
-                    <label id="pointLabel">Ponto de monitoramento<select id="point" required></select></label>
-                    <fieldset id="newPoint" hidden disabled>
-                      <label>Nome do ponto<input id="pointName" required maxlength="100" placeholder="Ex. Geladeira da sede"></label>
-                      <div class="lab-fields">
-                        <label>Código<input id="pointCode" required maxlength="50" pattern="[A-Za-z0-9_\-]+" placeholder="Ex. GEL-01"></label>
-                        <label>Categoria<select id="category"><option value="GELADEIRA">Geladeira</option><option value="FREEZER">Freezer</option><option value="AMBIENTE">Ambiente</option></select></label>
-                      </div>
-                    </fieldset>
-                    <div class="lab-fields">
-                      <label>Mínima (°C)<input id="low" type="number" step="0.01" min="-999.99" max="999.99" required></label>
-                      <label>Máxima (°C)<input id="high" type="number" step="0.01" min="-999.99" max="999.99" required></label>
-                    </div>
-                    <small id="labHint"></small>
-                    <div class="lab-actions">
-                      <button type="button" id="cancelLab">Cancelar</button>
-                      <button id="saveLab" class="primary">Salvar medição</button>
-                    </div>
-                  </form>
-                  <section id="temperature" aria-live="polite" hidden></section>
-                  <div class="lab-actions" id="exports" hidden>
-                    <button data-format="csv">Baixar CSV</button><button data-format="pdf">Baixar PDF</button>
-                  </div>
+            <section id="tempWork" hidden>
+              <div class="split native-tools">
+                <label>Unidade<select id="tempUnit"></select></label>
+                <div class="lab-actions">
+                  <button id="tempReload" type="button">Atualizar</button>
+                  <button id="tempNewPoint" type="button">+ Novo ponto</button>
+                  <button class="primary" id="tempNewReading" type="button">+ Registrar medição</button>
                 </div>
+              </div>
+              <p id="tempNotice" role="status"></p>
+              <div id="tempStats"></div>
+              <nav id="tempTabs" class="temp-tabs" aria-label="Controle de temperatura">
+                <button type="button" data-temp-tab="medicoes" aria-pressed="true">Medições</button>
+                <button type="button" data-temp-tab="pontos" aria-pressed="false">Pontos e calibração</button>
+              </nav>
+              <div id="tempReadingsPanel">
+                <section id="tempPending" class="hx-panel" hidden></section>
+                <section class="hx-panel">
+                  <div class="split">
+                    <h2>Histórico de medições</h2>
+                    <div class="temp-toolbar">
+                      <label><input type="checkbox" id="tempShowCancelled"> Mostrar anuladas</label>
+                      <small id="tempCount" role="status"></small>
+                      <button id="tempCsv" type="button" disabled>Exportar CSV</button>
+                      <button id="tempPdf" type="button" disabled>Folha mensal PDF</button>
+                    </div>
+                  </div>
+                  <div class="temp-filters">
+                    <label>Ponto<select id="tempFilterPoint"></select></label>
+                    <label>Mês<input id="tempMonth" type="month"></label>
+                    <label>Situação<select id="tempFilterStatus">
+                      <option value="">Todas</option>
+                      <option value="CONFORME">Conformes</option>
+                      <option value="NAO_CONFORME">Não conformes</option>
+                    </select></label>
+                  </div>
+                  <div id="tempChart" class="temp-chart" hidden></div>
+                  <div id="tempList"></div>
+                </section>
+              </div>
+              <div id="tempPointsPanel" hidden>
+                <section class="hx-panel">
+                  <div class="split">
+                    <h2>Pontos de monitoramento e calibração</h2>
+                  </div>
+                  <div class="native-filters">
+                    <label>Buscar<input id="tempPointSearch" type="search" maxlength="100" placeholder="Nome, código, termômetro ou certificado"></label>
+                    <label>Situação<select id="tempPointFilter">
+                      <option value="active">Ativos</option>
+                      <option value="expiring">Calibração vencendo (30 d)</option>
+                      <option value="inactive">Inativos</option>
+                      <option value="all">Todos</option>
+                    </select></label>
+                  </div>
+                  <div id="tempPointsList"></div>
+                </section>
+              </div>
+              <dialog id="tempDialog" class="hx-dialog hx-drawer" aria-labelledby="tempHeading">
+                <form id="tempForm">
+                  <div class="split"><h2 id="tempHeading"></h2><button type="button" id="tempClose">Fechar</button></div>
+                  <p id="tempContext"></p>
+                  <div id="tempFields"></div>
+                  <p role="alert" id="tempError"></p>
+                  <div class="hx-actions">
+                    <button id="tempCancel" class="hx-btn" type="button">Cancelar</button>
+                    <button class="hx-btn primary" id="tempCommit">Salvar</button>
+                  </div>
+                </form>
+              </dialog>
+            </section>
+            <div id="routines" class="hx-panel" hidden>
                 <div id="cobasRow" hidden>
                   <div class="split"><div><h3>Conferência do lote</h3><p>Dados fictícios do coletor</p></div>
                   <button id="showCobas">Consultar ensaio do COBAS MIRA</button></div>
