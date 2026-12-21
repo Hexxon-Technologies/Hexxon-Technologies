@@ -268,6 +268,7 @@ async function navigate(page,view='inicio',options) {
     const links = entry.integracoes
     showList('modules', entry.modulos)
     if ((['auditoria','pendencias'].includes(view) && entry.contexto.papel!=='administrador')
+        || (view==='interfaceamento' && !canOpenInterfaces(entry))
         || (view==='pendencias' && !entry.modulos.includes('controle_qualidade'))
         || (nativeViews[view] && !entry.modulos.includes(nativeViews[view].module)) || (view==='temperatura' && !entry.temperaturas) || (view==='relatorios' && !entry.temperaturas && !Object.values(nativeViews).some(s=>entry.modulos.includes(s.module))) || (view==='cobas' && !links.cobas)) {
       routeTo(productRoutes.inicio,true)
@@ -356,21 +357,36 @@ function appendText(parent, tag, value) {
 byId('showCobas').onclick = async () => {
   const revision = areaRevision
   const section = byId('cobas')
-  section.hidden = true
-  section.replaceChildren()
+  const vinculoId=byId('context').value
+  const path='contextos/' + vinculoId + '/cobas'
+  const pending=document.createElement('div')
+  pending.textContent='Consultando a estação…'
+  section.replaceChildren(pending)
+  section.hidden=false
+  const active=()=>revision===areaRevision && pending.isConnected
+  if (byId('showCobas').dataset.mode==='real' && typeof interfaceamentoReal==='function') {
+    interfaceamentoReal(pending,vinculoId)
+    return
+  }
   try {
-    const lote = await api('contextos/' + byId('context').value + '/cobas')
-    if (revision!==areaRevision) return
-    appendText(section, 'h4', lote.origem)
-    appendText(section, 'p', `${lote.fichas.length} fichas · ${lote.fichasRetidas} fichas retidas · ${lote.blocosRetidos} ${lote.blocosRetidos===1?'bloco':'blocos'} fora da fila`)
-    const list = appendText(section, 'ul', '')
-    for (const ficha of lote.fichas) {
-      const resumo = ficha.medicoes.map(m => [m.exame, m.valor, m.unidade].join(' ')).join(' · ')
-      appendText(list, 'li', `${ficha.amostra} · ${resumo}`)
+    const lote=await api(path)
+    if (!active()) return
+    const dados=await api(path+'/bancada')
+    if (!active()) return
+    miraBancada(pending,dados,async pedido=>{
+      if (!active()) throw new Error('Sessão alterada.')
+      return api(path+'/bancada',pedido)
+    },lote,undefined,realHost=>interfaceamentoReal(realHost,vinculoId))
+  } catch (err) {
+    if (!active()) return
+    if (err.status===401) return fail(err)
+    if (typeof interfaceamentoReal==='function') {
+      interfaceamentoReal(pending,vinculoId)
+      return
     }
-    appendText(section, 'small', `Coletor ${lote.revisaoColetor} · fila ${lote.revisaoFila} · dados de ensaio`)
-    section.hidden = false
-  } catch (err) { if (revision===areaRevision) fail(err) }
+    if (err.status===403) return fail(err)
+    pending.textContent=err.message
+  }
 }
 
 async function start() {

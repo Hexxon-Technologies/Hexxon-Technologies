@@ -1,7 +1,7 @@
 'use strict'
 
 // Cada rota volta a consultar as permissões do vínculo antes de abrir uma rotina.
-const labsViews = {auditoria:'Auditoria',pendencias:'Pendências de CQ',qualidade:'Controle de qualidade',reagentes:'Reagentes',equipamentos:'Equipamentos',inicio:'Visão geral', temperatura:'Temperatura', relatorios:'Relatórios', recepcao:'Recepção', cobas:'COBAS MIRA', modulos:'Meus acessos'}
+const labsViews = {auditoria:'Auditoria',pendencias:'Pendências de CQ',qualidade:'Controle de qualidade',reagentes:'Reagentes',equipamentos:'Manutenção',interfaceamento:'Interfaceamento',inicio:'Visão geral', temperatura:'Temperatura', relatorios:'Relatórios', recepcao:'Recepção', cobas:'COBAS MIRA', modulos:'Meus acessos'}
 const labButtons = document.querySelectorAll('#labsNav [data-view]')
 
 function labsShell(active) {
@@ -37,8 +37,18 @@ function clearDashboard() {
   byId('emptyLabs').hidden=true
 }
 
-const productRoutes={auditoria:'/labs/auditoria',pendencias:'/labs/pendencias-cq',qualidade:'/labs/qualidade',reagentes:'/labs/reagentes',equipamentos:'/labs/equipamentos',inicio:'/labs/', temperatura:'/labs/temperatura', relatorios:'/labs/relatorios', recepcao:'/labs/recepcao', cobas:'/labs/cobas', modulos:'/labs/acessos'}
+const productRoutes={auditoria:'/labs/auditoria',pendencias:'/labs/pendencias-cq',qualidade:'/labs/qualidade',reagentes:'/labs/reagentes',equipamentos:'/labs/equipamentos',interfaceamento:'/labs/equipamentos#interfaceamento',inicio:'/labs/', temperatura:'/labs/temperatura', relatorios:'/labs/relatorios', recepcao:'/labs/recepcao', cobas:'/labs/cobas', modulos:'/labs/acessos'}
+function canOpenInterfaces(entry) {
+  return entry.integracoes.cobas || entry.modulos.includes('integracao_cobas') || entry.modulos.includes(nativeViews.equipamentos.module)
+}
+function expandEquipment(open) {
+  byId('equipmentNav').hidden=!open
+  byId('equipmentToggle').setAttribute('aria-expanded',String(open))
+}
+document.getElementById('equipmentToggle').onclick=()=>expandEquipment(byId('equipmentNav').hidden)
+
 function labRoute() {
+  if (location.pathname+location.hash===productRoutes.interfaceamento) return 'interfaceamento'
   if (location.pathname==='/labs') return 'inicio'
   const route=Object.keys(productRoutes).find(key=>productRoutes[key]===location.pathname)
   if (route) return route
@@ -60,22 +70,34 @@ function showLabView(entry,view,summary,options) {
   enabled.recepcao=entry.modulos.includes('recepcao_resultados')
   enabled.relatorios=hasNative || entry.temperaturas
   display('product')
-  byId('operationsLabel').hidden=!entry.temperaturas && !links.cobas && !hasNative && !enabled.recepcao
+  const hasCobas = links.cobas || entry.modulos.includes('integracao_cobas')
+  byId('operationsLabel').hidden=!entry.temperaturas && !hasCobas && !hasNative && !enabled.recepcao
+  const interfaces=view==='interfaceamento' || view==='cobas'
+  const equipment=interfaces || view==='equipamentos'
+  enabled.interfaceamento=canOpenInterfaces(entry)
+  const toggle=byId('equipmentToggle')
+  toggle.hidden=!enabled.interfaceamento
+  if (equipment) toggle.setAttribute('aria-current','location')
+  else toggle.removeAttribute('aria-current')
+  expandEquipment(equipment)
   for (const button of labButtons) {
     button.hidden=!enabled[button.dataset.view]
-    if (button.dataset.view===view) button.setAttribute('aria-current','page')
+    if (button.dataset.view===(interfaces?'interfaceamento':view)) button.setAttribute('aria-current','page')
     else button.removeAttribute('aria-current')
   }
-  byId('crumb').textContent=byId('viewTitle').textContent=labsViews[view]
-  document.title=labsViews[view]+' · Hexxon Labs'
+  const title=interfaces?labsViews.interfaceamento:labsViews[view]
+  byId('viewTitle').textContent=title
+  byId('crumb').textContent=equipment?'Equipamentos / '+title:title
+  document.title=title+' · Hexxon Labs'
   const c=entry.contexto
   byId('productName').textContent=c.empresa
   byId('viewSubtitle').textContent=[c.unidade || 'Todas as unidades',roles[c.papel]].join(' · ')
   byId('dashboard').hidden=byId('dashboardActions').hidden=view!=='inicio'
   byId('quickReading').hidden=!entry.temperaturas
   byId('catalog').hidden=view!=='modulos'
-  byId('routines').hidden=view!=='cobas'
-  byId('cobasRow').hidden=view!=='cobas'
+  byId('routines').hidden=!interfaces
+  byId('equipmentEmpty').hidden=!interfaces || hasCobas
+  byId('cobasRow').hidden=!interfaces || !hasCobas
   byId('labLinks').open=false
   byId('viewTitle').focus({preventScroll:true})
   window.scrollTo(0,0)
@@ -102,7 +124,10 @@ function showLabView(entry,view,summary,options) {
   }
   if (nativeViews[view]) openNative(view,options?.filter,options?.destino)
   cqExpand(view==='qualidade')
-  if (view==='cobas') byId('showCobas').click()
+  if (interfaces && hasCobas) {
+    byId('showCobas').dataset.mode = links.cobas ? 'ensaio' : 'real'
+    byId('showCobas').click()
+  }
   return view
 }
 

@@ -40,10 +40,11 @@ class PortalSeguranca {
             .authorizeHttpRequests(a -> a
                 .dispatcherTypeMatchers(DispatcherType.ERROR,DispatcherType.ASYNC).permitAll()
                 .requestMatchers(HttpMethod.GET,"/labs","/labs/","/labs/temperatura","/labs/cobas","/labs/acessos","/labs/qualidade","/labs/reagentes","/labs/equipamentos","/labs/relatorios","/labs/auditoria","/labs/pendencias-cq","/labs/recepcao","/portal","/portal/","/portal/index.html",
-                    "/portal/intelligence.js","/portal/labs.js","/portal/rotinas.js","/portal/estoque.js","/portal/manutencao.js","/portal/manutencao.css","/portal/temperatura.js","/portal/temperatura.css","/portal/relatorios.js","/portal/relatorios.css","/portal/recepcao.js","/portal/recepcao.css","/portal/institucional.js","/portal/triagem.js","/portal/assistencia.js","/portal/conversa.js","/portal/conversa.css","/portal/captura.js","/portal/assistencia.css","/portal/qualidade.js","/portal/portal.js","/portal/portal.css","/portal/biodiagnostico.svg","/portal/api/sessao").permitAll()
+                    "/portal/mira.js","/portal/mira.css","/portal/interfaceamento.js","/portal/intelligence.js","/portal/labs.js","/portal/rotinas.js","/portal/estoque.js","/portal/manutencao.js","/portal/manutencao.css","/portal/temperatura.js","/portal/temperatura.css","/portal/relatorios.js","/portal/relatorios.css","/portal/recepcao.js","/portal/recepcao.css","/portal/institucional.js","/portal/triagem.js","/portal/assistencia.js","/portal/conversa.js","/portal/conversa.css","/portal/captura.js","/portal/assistencia.css","/portal/qualidade.js","/portal/portal.js","/portal/portal.css","/portal/biodiagnostico.svg","/portal/api/sessao").permitAll()
                 .requestMatchers(HttpMethod.POST,"/portal/api/aceitar","/portal/api/recuperar").permitAll()
                 .requestMatchers(HttpMethod.GET,"/portal/api/contextos/**","/portal/api/contextos").hasAuthority("CLIENTE")
-                .requestMatchers(HttpMethod.POST,"/portal/api/contextos/*/institucional",
+                .requestMatchers(HttpMethod.POST,"/portal/api/contextos/*/produtos/labs/interfaceamento/**",
+                    "/portal/api/contextos/*/institucional",
                     "/portal/api/contextos/*/senha","/portal/api/contextos/*/revogar-sessoes",
                     "/portal/api/contextos/*/produtos/labs/rotinas/*",
                     "/portal/api/contextos/*/produtos/labs/rotinas/reagentes/conciliar",

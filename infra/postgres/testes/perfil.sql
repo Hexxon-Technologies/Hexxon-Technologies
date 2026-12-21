@@ -60,3 +60,6 @@ GRANT SELECT,INSERT,UPDATE ON admin.intelligence,admin.intelligence_uso,admin.in
     labs.intelligence_contato,labs.intelligence_plano TO hx_cadastro;
 GRANT SELECT,INSERT ON labs.intelligence_evento TO hx_cadastro;
 GRANT SELECT ON labs.intelligence_frequencia TO hx_cadastro;
+GRANT SELECT,INSERT,UPDATE ON labs.interface_estacao,labs.interface_mapa,labs.interface_evento,
+    labs.interface_ficha TO hx_cadastro;
+GRANT SELECT,INSERT ON labs.interface_medicao,labs.interface_decisao TO hx_cadastro;

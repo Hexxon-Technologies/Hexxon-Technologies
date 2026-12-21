@@ -160,13 +160,13 @@
 #cqTabs button[aria-pressed=true] {background:var(--hx-soft);color:var(--hx-accent);font-weight:650}
 #cqWork .native-filters {grid-template-columns:minmax(0,1fr);margin-top:4px}
 #cqWork .native-filters:has(label[hidden]) {display:none}
-#rail #cqToggle {gap:7px;padding-inline:12px 8px;font-size:14px;letter-spacing:-.025em}
-#cqToggle::after {content:"";width:6px;height:6px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin-left:auto;flex:none}
-#cqToggle[aria-expanded=true]::after {transform:rotate(225deg)}
-#cqNav {flex:1 0 calc(100% - 21px);margin:6px 0 10px 21px;padding-left:10px;border-left:1px solid var(--line)}
-#rail #cqNav button {min-height:34px;padding:6px 14px;font-size:15px}
-#rail #cqNav button[aria-current] {color:var(--hx-accent);font-weight:630}
-@media(max-width:880px) {#rail #cqNav button {min-height:44px}}
+#rail :is(#cqToggle,#equipmentToggle) {gap:7px;padding-inline:12px 8px;font-size:14px;letter-spacing:-.025em}
+:is(#cqToggle,#equipmentToggle)::after {content:"";width:6px;height:6px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin-left:auto;flex:none}
+:is(#cqToggle,#equipmentToggle)[aria-expanded=true]::after {transform:rotate(225deg)}
+:is(#cqNav,#equipmentNav) {flex:1 0 calc(100% - 21px);margin:6px 0 10px 21px;padding-left:10px;border-left:1px solid var(--line)}
+#rail :is(#cqNav,#equipmentNav) button {min-height:34px;padding:6px 14px;font-size:15px}
+#rail :is(#cqNav,#equipmentNav) button[aria-current] {color:var(--hx-accent);font-weight:630}
+@media(max-width:880px) {#rail :is(#cqNav,#equipmentNav) button {min-height:44px}}
 #cqWork select {max-width:100%;text-overflow:ellipsis}
 .cq-tools {padding:10px 0}
 #cqWork .lab-actions {gap:8px}

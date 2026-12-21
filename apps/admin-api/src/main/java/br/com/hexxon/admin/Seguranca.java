@@ -159,6 +159,21 @@ class Seguranca {
     }
 
     @Bean
+    @Order(0)
+    SecurityFilterChain interfaceamentoEstacao(HttpSecurity http,JdbcClient db,
+                                               @Value("${hexxon.host:127.0.0.1}") String host) throws Exception {
+        http.securityMatcher("/api/interfaceamento/v1/**")
+            .csrf(c -> c.disable())
+            .requestCache(c -> c.disable())
+            .addFilterBefore(new Sessao(db, host),UsernamePasswordAuthenticationFilter.class)
+            .authorizeHttpRequests(a -> a
+                .requestMatchers(HttpMethod.POST,"/api/interfaceamento/v1/heartbeat","/api/interfaceamento/v1/eventos").permitAll()
+                .requestMatchers(HttpMethod.GET,"/api/interfaceamento/v1/eventos/*/recibo").permitAll()
+                .anyRequest().denyAll());
+        return http.build();
+    }
+
+    @Bean
     SecurityFilterChain painel(HttpSecurity http,JdbcClient db,Equipe equipe,
                                 @Value("${hexxon.host:127.0.0.1}") String host) throws Exception {
         http.requestCache(c -> c.disable())

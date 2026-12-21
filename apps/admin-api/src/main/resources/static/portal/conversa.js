@@ -126,7 +126,7 @@ const conversa=(()=>{
   function destino(texto) {
     const comando=norm(texto).match(/^(?:abrir|abra|ir para|mostrar|ver) (?:o |a |os |as )?(.+)$/)
     if(!comando) return
-    const nome=({'cq':'controle de qualidade','qualidade':'controle de qualidade','estoque':'reagentes','manutencao':'equipamentos'})[comando[1]] || comando[1]
+    const nome=({'cq':'controle de qualidade','qualidade':'controle de qualidade','estoque':'reagentes',equipamentos:'manutencao',cobas:'interfaceamento','cobas mira':'interfaceamento'})[comando[1]] || comando[1]
     return [...labButtons].find(b=>!b.hidden && norm(b.textContent)===nome)
   }
 
