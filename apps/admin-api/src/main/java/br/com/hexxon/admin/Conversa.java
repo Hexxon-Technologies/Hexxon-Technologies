@@ -1,12 +1,15 @@
 package br.com.hexxon.admin;
 
 import br.com.hexxon.admin.GestaoEmpresaService.Falha;
+import jakarta.servlet.http.HttpServletResponse;
 import java.util.*;
 import java.time.LocalDate;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import static org.springframework.http.HttpStatus.*;
 import static br.com.hexxon.admin.Qualidade.exigir;
 
@@ -31,6 +34,8 @@ class Conversa {
     record Turno(String pergunta,String resposta) {}
     record Pedido(UUID unidade,String pergunta,List<Turno> historico,InvestigacaoCQ.Pedido caso) {}
     record Resposta(boolean gerada,String texto,List<String> fontes) {}
+    private record ContextoChat(PortalCliente.Area area,UUID unidade,Pedido pedido,
+                                List<String> fontes,List<String> guia,String prompt) {}
 
     private PortalCliente.Area acesso(PortalCliente.Conta conta,UUID vinculo) {
         var area=portal.area(conta,vinculo);
@@ -56,12 +61,39 @@ class Conversa {
     @PostMapping("/causas")
     public InvestigacaoCQ.Caso causas(@AuthenticationPrincipal PortalCliente.Conta conta,@PathVariable UUID vinculo,
                                       @RequestBody InvestigacaoCQ.Pedido pedido) {
-        exigir(pedido.serie()!=null,"Escolha a série.");
+        exigir(pedido!=null && pedido.serie()!=null,"Escolha a série.");
         var unidade=pedido.serie().unidade();
         var c=rotinas.qualidade(conta,vinculo,unidade);
         var caso=investigacao.investigar(conta,vinculo,unidade,pedido);
         eventos.registrar(c,unidade,pedido.medicao(),"causas","investigacao");
         return caso;
+    }
+
+    @PostMapping(value="/causas/stream",produces=ResumosIA.SSE_UTF8)
+    public SseEmitter causasStream(@AuthenticationPrincipal PortalCliente.Conta conta,@PathVariable UUID vinculo,
+                                   @RequestBody InvestigacaoCQ.Pedido pedido,HttpServletResponse res) {
+        exigir(pedido!=null && pedido.serie()!=null,"Escolha a série.");
+        var unidade=pedido.serie().unidade();
+        var c=rotinas.qualidade(conta,vinculo,unidade);
+        var caso=investigacao.investigar(conta,vinculo,unidade,pedido);
+        String sintese=resumirCaso(caso);
+        return ResumosIA.stream(res,Map.of("caso",caso),canal->{
+            MotoresIA.transmitirTexto(sintese,canal::delta,canal::cancelado);
+            if (!canal.cancelado()) {
+                rotinas.qualidade(conta,vinculo,unidade);
+                eventos.registrar(c,unidade,pedido.medicao(),"causas","investigacao");
+            }
+            return Map.of("gerada",false,"texto",sintese,"caso",caso);
+        });
+    }
+
+    static String resumirCaso(InvestigacaoCQ.Caso caso) {
+        var linhas=new ArrayList<String>();
+        linhas.add("Revisão "+caso.revisao()+" · Sinais registrados: "+String.join(", ",caso.sinais())+".");
+        for (var e:caso.evidencias()) {
+            linhas.add(e.origem()+" · "+e.registro()+" Conferir com a equipe: "+e.pergunta());
+        }
+        return String.join("\n",linhas);
     }
 
     static String trecho(String s,int limite) {
@@ -81,9 +113,8 @@ class Conversa {
         return origens;
     }
 
-    @PostMapping("/chat")
-    public Resposta conversar(@AuthenticationPrincipal PortalCliente.Conta conta,@PathVariable UUID vinculo,
-                              @RequestBody Pedido pedido) {
+    private ContextoChat prepararChat(PortalCliente.Conta conta,UUID vinculo,Pedido pedido) {
+        exigir(pedido!=null,"Envie uma mensagem.");
         var area=acesso(conta,vinculo);
         var c=area.contexto();
         var unidade=pedido.unidade();
@@ -161,25 +192,71 @@ class Conversa {
                 .append(resposta).append("<|im_end|>\n");
         }
         prompt.append("<|im_start|>user\n").append(pergunta).append(" /no_think<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n");
+        return new ContextoChat(area,unidade,pedido,fontes,guia,prompt.toString());
+    }
+
+    private String fallbackChat(ContextoChat ctx) {
+        String texto=String.join("\n",ctx.guia());
+        if (ctx.pedido().caso()!=null && ctx.fontes().size()==2) texto=ctx.fontes().getLast()+"\n"+texto;
+        return texto;
+    }
+
+    private void registrarChat(PortalCliente.Conta conta,UUID vinculo,ContextoChat ctx,boolean gerada) {
+        var atual=acesso(conta,vinculo);
+        if (!atual.modulosLabs().containsAll(ctx.area().modulosLabs())) throw new Falha(FORBIDDEN,"Confira os acessos.");
+        rotinas.validarUnidade(rotinas.unidades(atual.contexto()),ctx.unidade());
+        eventos.registrar(ctx.area().contexto(),ctx.unidade(),
+            ctx.pedido().caso()==null?ctx.unidade():ctx.pedido().caso().medicao(),"chat",gerada?"gerado":"guia");
+    }
+
+    @PostMapping("/chat")
+    public Resposta conversar(@AuthenticationPrincipal PortalCliente.Conta conta,@PathVariable UUID vinculo,
+                              @RequestBody Pedido pedido) {
+        var ctx=prepararChat(conta,vinculo,pedido);
         String texto;
         boolean gerada=false;
         try {
-            if (pedido.caso()!=null && fontes.size()==1) throw new Falha(SERVICE_UNAVAILABLE,"Sem evidências.");
+            if (pedido.caso()!=null && ctx.fontes().size()==1) throw new Falha(SERVICE_UNAVAILABLE,"Sem evidências.");
             if (pedido.caso()!=null) {
-                String escolha=MotoresIA.gerar(prompt.toString(),fontes.size()-1);
-                texto=orientar(escolha,fontes,guia);
-            } else texto=MotoresIA.gerar(prompt.toString(),0);
+                String escolha=MotoresIA.gerar(ctx.prompt(),ctx.fontes().size()-1);
+                texto=orientar(escolha,ctx.fontes(),ctx.guia());
+            } else texto=MotoresIA.gerar(ctx.prompt(),0);
             gerada=true;
         } catch (Falha f) {
             if (f.status!=SERVICE_UNAVAILABLE && f.status!=TOO_MANY_REQUESTS) throw f;
-            texto=String.join("\n",guia);
-            if (pedido.caso()!=null && fontes.size()==2) texto=fontes.getLast()+"\n"+texto;
+            texto=fallbackChat(ctx);
         }
-        var atual=acesso(conta,vinculo);
-        if (!atual.modulosLabs().containsAll(area.modulosLabs())) throw new Falha(FORBIDDEN,"Confira os acessos.");
-        rotinas.validarUnidade(rotinas.unidades(atual.contexto()),unidade);
-        eventos.registrar(c,unidade,pedido.caso()==null?unidade:pedido.caso().medicao(),"chat",gerada?"gerado":"guia");
-        return new Resposta(gerada,texto,fontes);
+        registrarChat(conta,vinculo,ctx,gerada);
+        return new Resposta(gerada,texto,ctx.fontes());
+    }
+
+    @PostMapping(value="/chat/stream",produces=ResumosIA.SSE_UTF8)
+    public SseEmitter conversarStream(@AuthenticationPrincipal PortalCliente.Conta conta,@PathVariable UUID vinculo,
+                                      @RequestBody Pedido pedido,HttpServletResponse res) {
+        var ctx=prepararChat(conta,vinculo,pedido);
+        return ResumosIA.stream(res,Map.of("fontes",ctx.fontes()),canal->{
+            String texto;
+            boolean gerada=false;
+            try {
+                if (pedido.caso()!=null && ctx.fontes().size()==1) throw new Falha(SERVICE_UNAVAILABLE,"Sem evidências.");
+                if (pedido.caso()!=null) {
+                    String escolha=MotoresIA.gerar(ctx.prompt(),ctx.fontes().size()-1);
+                    texto=orientar(escolha,ctx.fontes(),ctx.guia());
+                    gerada=true;
+                    MotoresIA.transmitirTexto(texto,canal::delta,canal::cancelado);
+                } else {
+                    texto=MotoresIA.gerarStream(ctx.prompt(),canal::delta,canal::cancelado);
+                    gerada=true;
+                }
+            } catch (Falha f) {
+                if (f.status!=SERVICE_UNAVAILABLE && f.status!=TOO_MANY_REQUESTS) throw f;
+                if (canal.parcial()) throw f;
+                texto=fallbackChat(ctx);
+                MotoresIA.transmitirTexto(texto,canal::delta,canal::cancelado);
+            }
+            if (!canal.cancelado()) registrarChat(conta,vinculo,ctx,gerada);
+            return Map.of("gerada",gerada,"texto",texto,"fontes",ctx.fontes());
+        });
     }
 
     static String orientar(String escolha,List<String> fontes,List<String> guia) {
@@ -191,6 +268,6 @@ class Conversa {
 
     @ExceptionHandler(Falha.class)
     ResponseEntity<Map<String,String>> falha(Falha f) {
-        return ResponseEntity.status(f.status).body(Map.of("erro",f.getMessage()));
+        return ResponseEntity.status(f.status).contentType(MediaType.APPLICATION_JSON).body(Map.of("erro",f.getMessage()));
     }
 }

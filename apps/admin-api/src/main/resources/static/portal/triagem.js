@@ -152,5 +152,93 @@ const triagem=(()=>{
       finally {dias.disabled=botao.disabled=false}
     }
   }
-  return {previa,prioridades,deriva}
+
+  function resumoPainel(host,modulos) {
+    host.classList.add('ia-painel')
+    cqAdd(host,'p','Consolide indicadores de CQ, estoque, manutenção e temperatura no período selecionado para revisão técnica.')
+    const fields=cqAdd(host,'div','','hx-group ia-filtros')
+    const dias=seletor(fields,'Período',{7:'Últimos 7 dias',14:'Últimos 14 dias',30:'Últimos 30 dias'})
+    dias.value='7'
+    const gerar=cqButton(fields,'Gerar resumo',executar)
+    gerar.className='hx-btn primary'
+    const parar=cqButton(fields,'Interromper',()=>abort?.abort())
+    parar.className='hx-btn plain'
+    parar.hidden=true
+    const status=cqAdd(host,'p','','ia-aviso')
+    status.setAttribute('role','status')
+    const out=cqAdd(host,'div','','ia-lista')
+    let unidade,area,abort=null,request=0
+    async function executar() {
+      abort?.abort()
+      const n=++request
+      const ativo=()=>host.isConnected && n===request
+      const ac=new AbortController()
+      abort=ac
+      gerar.disabled=dias.disabled=true
+      if (unidade) unidade.disabled=true
+      if (area) area.disabled=true
+      parar.hidden=false
+      out.replaceChildren()
+      status.textContent='Preparando resumo operacional…'
+      let titulo=null,textoEl=null,fontesMeta=[]
+      try {
+        if (!unidade) {
+          const unidades=await api(labsPath()+'assistente/unidades')
+          if (!ativo()) return
+          if (!unidades.length) {status.textContent='Nenhuma unidade disponível.';return}
+          unidade=seletor(fields,'Unidade',Object.fromEntries(unidades.map(u=>[u.id,u.nome])))
+          unidade.disabled=true
+          if (modulos.includes('controle_qualidade')) {
+            area=seletor(fields,'Área de CQ',{'':'Todas as áreas',...cqAreas})
+            area.disabled=true
+          }
+          fields.append(gerar,parar)
+        }
+        const done=await apiStream(labsPath()+'assistente/resumo-painel/stream',{
+          unidade:unidade.value,area:area?.value||null,dias:Number(dias.value)
+        },{
+          onMeta(meta) {
+            if (!ativo()) return
+            fontesMeta=meta.fontes||[]
+            status.textContent=localDate(meta.inicio)+' a '+localDate(meta.fim)+' · '+meta.escopo
+            if (meta.indicadores?.length) {
+              const contagens=cqAdd(out,'div','','ia-contagens')
+              for (const m of meta.indicadores) {
+                const box=cqAdd(contagens,'div','')
+                cqAdd(box,'strong',m.valor)
+                cqAdd(box,'small',m.rotulo)
+              }
+            }
+            const bloco=cqAdd(out,'div','','ia-resumo-texto')
+            titulo=cqAdd(bloco,'strong','Resumo operacional · gerando…')
+            textoEl=cqAdd(bloco,'p','')
+          },
+          onDelta(chunk) {
+            if (ativo() && textoEl) textoEl.textContent+=chunk
+          }
+        },ac.signal)
+        if (!ativo() || !done) return
+        if (titulo) titulo.textContent=done.gerada?'Resumo operacional · IA':'Resumo estruturado · sem geração'
+        if (textoEl) textoEl.textContent=done.texto
+        const det=cqAdd(out,'details','','hx-review')
+        cqAdd(det,'summary','Conferir dados usados')
+        for (const linha of (done.fontes||fontesMeta)) cqAdd(det,'p',linha)
+      } catch (e) {
+        if (!ativo()) return
+        if (e.name==='AbortError') {
+          status.textContent='Resumo interrompido.'
+          if (titulo) titulo.textContent='Resumo interrompido'
+        } else status.textContent=e.message
+      } finally {
+        if (abort===ac) abort=null
+        if (ativo()) {
+          parar.hidden=true
+          gerar.disabled=dias.disabled=false
+          if (unidade) unidade.disabled=false
+          if (area) area.disabled=false
+        }
+      }
+    }
+  }
+  return {previa,prioridades,deriva,resumoPainel}
 })()

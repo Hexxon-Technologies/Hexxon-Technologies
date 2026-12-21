@@ -161,6 +161,7 @@ function renderDashboard({temperatura:t,cobas,falhaTemperatura,entrada,rotinas})
     if (rotinas.tempNaoConformesMes) alertas.push(['Temperatura fora da faixa (mês)',rotinas.tempNaoConformesMes+(rotinas.tempNaoConformesMes===1?' desvio':' desvios'),'temperatura','NAO_CONFORME'])
     if (rotinas.calibracoesVencendo) alertas.push(['Calibrações de termômetros (30 d)',rotinas.calibracoesVencendo+(rotinas.calibracoesVencendo===1?' ponto':' pontos'),'temperatura','expiring'])
     triagem.prioridades(labPanel('workQueue','Prioridades da unidade'),entrada.modulos)
+    triagem.resumoPainel(labPanel('activity','Resumo operacional'),entrada.modulos)
     if (alertas.length) {
       const box=labPanel('workQueue','Atenção operacional')
       for (const [titulo,detalhe,dest,filter] of alertas) {

@@ -53,3 +53,12 @@
   .ia-contagens>div {display:flex;gap:var(--hx-sm);align-items:center}
   .ia-contagens strong {font-size:16px}
 }
+
+.ia-resumo-texto {margin-block:var(--hx-md);padding:var(--hx-md);background:var(--hx-soft);border-radius:var(--hx-radius);white-space:pre-line;overflow-wrap:anywhere}
+.ia-resumo-texto>strong {display:block;color:var(--hx-accent);margin-bottom:var(--hx-sm)}
+#workspace .ia-resumo-texto>p {margin:0;font-size:15px}
+.ia-auditoria-box {margin-block:var(--hx-md);padding-top:var(--hx-md);border-top:1px solid var(--hx-line)}
+.ia-auditoria-box .ia-filtros {margin-top:0}
+.ia-auditoria-box .ia-filtros label {max-width:min(240px,100%)}
+.ia-painel details,.ia-auditoria-box details {margin-top:var(--hx-sm)}
+.ia-painel details p,.ia-auditoria-box details p {font-size:14px}

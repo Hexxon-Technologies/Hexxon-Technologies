@@ -2,7 +2,7 @@
 
 const conversa=(()=>{
   const dialog=document.getElementById('chatLabs')
-  let ativa=null, cancelarVoz=null
+  let ativa=null, cancelarVoz=null, cancelarStream=null
   const norm=s=>s.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').trim().replace(/[.!?]+$/,'').trim()
   function el(host,tag,text='',cls='') {
     const n=appendText(host,tag,text)
@@ -23,6 +23,8 @@ const conversa=(()=>{
   function reset() {
     ativa=null
     cancelarVoz?.()
+    cancelarStream?.()
+    cancelarStream=null
     if (dialog.open) dialog.close()
     dialog.replaceChildren()
   }
@@ -171,11 +173,14 @@ const conversa=(()=>{
     const acoes=el(entrada,'div','','hx-row')
     const enviar=el(acoes,'button','Enviar','hx-btn primary')
     enviar.type='submit'
+    const parar=botao(acoes,'Interromper',()=>cancelarStream?.(),'plain')
+    parar.hidden=true
     const mic=microfone(acoes,()=>unidade.value,transcrito,status,bloquear)
     acoes.prepend(mic)
     let historico=[],ocupada=false
     function limparChat() {
       cancelarVoz?.()
+      cancelarStream?.()
       historico=[]
       campo.value=''
       inicio.hidden=false
@@ -224,28 +229,62 @@ const conversa=(()=>{
       campo.value=''
       bloquear(true)
       limpar.disabled=mic.disabled=true
+      parar.hidden=false
       status.textContent='Preparando resposta…'
       corpo.scrollTop=corpo.scrollHeight
+      const ac=new AbortController()
+      cancelarStream=()=>ac.abort()
+      let bloco=null,titulo=null,textoEl=null,fontesMeta=[]
       try {
-        const r=await api(path+'chat',{pergunta,unidade:unidade.value,historico,caso})
-        if(!vigente()) return
+        const r=await apiStream(path+'chat/stream',{pergunta,unidade:unidade.value,historico,caso},{
+          onMeta(meta) {
+            if(!vigente()) return
+            fontesMeta=meta.fontes||[]
+            status.textContent='Recebendo resposta…'
+            bloco=el(log,'article','','chat-resposta')
+            titulo=el(bloco,'strong','Assistente · respondendo…')
+            textoEl=el(bloco,'p','')
+            bloco.scrollIntoView({block:'nearest'})
+          },
+          onDelta(chunk) {
+            if(!vigente() || !textoEl) return
+            textoEl.textContent+=chunk
+            corpo.scrollTop=corpo.scrollHeight
+          }
+        },ac.signal)
+        if(!vigente() || !r) return
         status.textContent=''
-        const bloco=el(log,'article','','chat-resposta')
-        el(bloco,'strong',r.gerada?(caso?'Evidência selecionada por IA':'Assistente · IA'):'Guia do Labs · sem geração')
-        el(bloco,'p',r.texto)
+        if(!bloco) {
+          bloco=el(log,'article','','chat-resposta')
+          titulo=el(bloco,'strong','')
+          textoEl=el(bloco,'p','')
+        }
+        titulo.textContent=r.gerada?(caso?'Evidência selecionada por IA':'Assistente · IA'):'Guia do Labs · sem geração'
+        textoEl.textContent=r.texto
         const fonte=el(bloco,'details','','hx-review')
         el(fonte,'summary','Conferir dados usados')
-        for(const linha of r.fontes) el(fonte,'p',linha)
+        for(const linha of (r.fontes||fontesMeta)) el(fonte,'p',linha)
         historico=[...historico,{pergunta,resposta:r.texto.slice(0,600)}].slice(-2)
         bloco.scrollIntoView({block:'nearest'})
       } catch(err) {
         if(!vigente()) return
-        status.textContent=err.message
-        campo.value=pergunta
-        log.lastChild?.remove()
-        inicio.hidden=!!log.childElementCount
+        if(err.name==='AbortError') {
+          status.textContent='Resposta interrompida.'
+          if(titulo) titulo.textContent='Resposta interrompida'
+          if(bloco && !textoEl?.textContent) bloco.remove()
+        } else {
+          status.textContent=err.message
+          if(!bloco || !textoEl?.textContent) {
+            bloco?.remove()
+            campo.value=pergunta
+            log.lastChild?.remove()
+            inicio.hidden=!!log.childElementCount
+          }
+        }
       } finally {
+        if(cancelarStream && ac.signal) cancelarStream=null
         if(vigente()) {
+          parar.hidden=true
           bloquear(false)
           limpar.disabled=mic.disabled=false
           campo.focus({preventScroll:true})
@@ -265,27 +304,51 @@ const conversa=(()=>{
       sel.add(new Option(localDate(x.atual.data)+' · '+x.atual.rodada+' · '+x.sinais.join(', '),x.atual.id))
     }
     const out=el(box,'div')
-    sel.onchange=()=>out.replaceChildren()
+    let abortCausa=null
+    sel.onchange=()=>{abortCausa?.abort();out.replaceChildren()}
+    const pararCausa=botao(form,'Interromper',()=>abortCausa?.abort(),'plain')
+    pararCausa.hidden=true
     const run=botao(form,'Investigar causas',async()=>{
+      abortCausa?.abort()
+      const ac=new AbortController()
+      abortCausa=ac
       sel.disabled=run.disabled=true
+      pararCausa.hidden=false
       const pedido={serie,medicao:sel.value}
       out.textContent='Consultando registros…'
+      let sinteseEl=null
       try {
-        const r=await api(labsPath()+'assistente/causas',pedido)
-        if(!box.isConnected) return
-        out.replaceChildren()
-        el(out,'p','Revisão '+r.revisao+' · '+r.sinais.join(', '),'hx-tag').dataset.state='warning'
-        el(out,'p','Uma coincidência de data ou de nome não confirma a causa. Confira cada vínculo com a equipe.')
-        for(const item of r.evidencias) {
-          const row=el(out,'article')
-          el(row,'strong',item.origem)
-          el(row,'p',item.registro)
-          el(row,'p',item.pergunta,'chat-hipotese')
-        }
-        botao(out,'Conversar sobre a medição',()=>abrir(pedido))
-      } catch(e){out.textContent=e.message}
-      finally{sel.disabled=run.disabled=false}
+        const done=await apiStream(labsPath()+'assistente/causas/stream',pedido,{
+          onMeta(meta) {
+            if(!box.isConnected) return
+            const r=meta.caso
+            out.replaceChildren()
+            el(out,'p','Revisão '+r.revisao+' · '+r.sinais.join(', '),'hx-tag').dataset.state='warning'
+            el(out,'p','Uma coincidência de data ou de nome não confirma a causa. Confira cada vínculo com a equipe.')
+            const resumoBox=el(out,'div','','ia-resumo-texto')
+            el(resumoBox,'strong','Síntese das evidências registradas')
+            sinteseEl=el(resumoBox,'p','')
+            for(const item of r.evidencias) {
+              const row=el(out,'article')
+              el(row,'strong',item.origem)
+              el(row,'p',item.registro)
+              el(row,'p',item.pergunta,'chat-hipotese')
+            }
+            botao(out,'Conversar sobre a medição',()=>abrir(pedido))
+          },
+          onDelta(chunk) {
+            if(box.isConnected && sinteseEl) sinteseEl.textContent+=chunk
+          }
+        },ac.signal)
+        if(box.isConnected && done && sinteseEl) sinteseEl.textContent=done.texto
+      } catch(e){
+        if(box.isConnected && e.name!=='AbortError') out.textContent=e.message
+      } finally{
+        if(abortCausa===ac) abortCausa=null
+        if(box.isConnected){pararCausa.hidden=true;sel.disabled=run.disabled=false}
+      }
     })
+    form.insertBefore(run,pararCausa)
   }
   function ditado(fields,unidade,ponto) {
     const box=el(fields,'details','','hx-review chat-ditado')

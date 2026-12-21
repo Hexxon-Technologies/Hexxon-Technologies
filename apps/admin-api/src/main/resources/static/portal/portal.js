@@ -45,6 +45,56 @@ async function api(path, body, download=false) {
   return result
 }
 
+async function apiStream(path, body, handlers={}, signal) {
+  const response = await fetch('/portal/api/' + path, {
+    method:'POST',
+    headers: {'X-CSRF-TOKEN':session.csrf, 'Content-Type':'application/json', 'Accept':'text/event-stream'},
+    body: JSON.stringify(body),
+    signal
+  })
+  if (response.status===401 && session?.email) {
+    resetArea()
+    location.reload()
+    throw new Error('Entre novamente no portal.')
+  }
+  if (!response.ok) {
+    const result = await response.json().catch(()=>({}))
+    throw Object.assign(new Error(result.erro || 'Não foi possível concluir. Atualize a página e confira os dados.'), {status:response.status})
+  }
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder('utf-8')
+  let buffer = '', donePayload = null
+  const dispatch = block => {
+    const lines = block.replace(/\r/g,'').split('\n')
+    let event = 'message', data = []
+    for (const line of lines) {
+      if (line.startsWith('event:')) event = line.slice(6).trim()
+      else if (line.startsWith('data:')) data.push(line.slice(5).trimStart())
+    }
+    if (!data.length) return
+    const payload = JSON.parse(data.join('\n'))
+    if (event==='meta') handlers.onMeta?.(payload)
+    else if (event==='delta') handlers.onDelta?.(payload.texto || '')
+    else if (event==='done') { donePayload = payload; handlers.onDone?.(payload) }
+    else if (event==='error') throw Object.assign(new Error(payload.erro || 'Não foi possível concluir.'), {parcial:Boolean(payload.parcial)})
+  }
+  while (true) {
+    const {value, done} = await reader.read()
+    buffer += decoder.decode(value || new Uint8Array(), {stream:!done})
+    let sep
+    while ((sep = buffer.indexOf('\n\n')) !== -1) {
+      const block = buffer.slice(0, sep)
+      buffer = buffer.slice(sep + 2)
+      if (block.trim()) dispatch(block)
+    }
+    if (done) {
+      if (buffer.trim()) dispatch(buffer)
+      break
+    }
+  }
+  return donePayload
+}
+
 function changeMode(next) {
   mode = next
   const invite = next==='aceitar'

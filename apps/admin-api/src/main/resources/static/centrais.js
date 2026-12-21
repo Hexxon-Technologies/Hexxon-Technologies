@@ -3,6 +3,7 @@
 // Componentes comuns ao painel administrativo e à área da equipe.
 const centrais=(()=>{
   const sources={
+    ia_painel:'Resumo do painel',ia_auditoria:'Resumo da auditoria',
     ia_lote:'Prévia de lote de CQ',ia_deriva:'Deriva de CQ',ia_prioridades:'Prioridades',
     ia_chat:'Chat do Labs',ia_voz:'Voz',ia_causas:'Investigação de CQ',ia_cq:'Assistência de CQ',ia_visor:'Leitura do visor',organizacao:'Organização',medicoes:'Medições de CQ',referencias:'Referências',
     pendencias:'Pendências de CQ',importacoes:'Importações de CQ',qualidade:'Revisões documentais',
@@ -72,6 +73,73 @@ const centrais=(()=>{
     const tools=add(form,'div','','hx-group')
     button(tools,'Limpar',()=>{form.reset();apply()},'plain')
     add(tools,'button','Filtrar','hx-btn primary').type='submit'
+    let resumoBox=null
+    if (modules && typeof apiStream==='function' && typeof labsPath==='function') {
+      resumoBox=add(root,'div','','ia-auditoria-box')
+      const bar=add(resumoBox,'div','','hx-group ia-filtros')
+      const dias=field(bar,'Resumo da auditoria','dias','select',{7:'Últimos 7 dias',14:'Últimos 14 dias',30:'Últimos 30 dias'})
+      const resumir=button(bar,'Resumir eventos',gerarResumo,'')
+      const pararResumo=button(bar,'Interromper',()=>abortResumo?.abort(),'plain')
+      pararResumo.hidden=true
+      const rStatus=status(resumoBox)
+      const rOut=add(resumoBox,'div','','ia-lista')
+      let abortResumo=null,rReq=0
+      async function gerarResumo() {
+        abortResumo?.abort()
+        const n=++rReq
+        const ativo=()=>resumoBox.isConnected && n===rReq
+        const ac=new AbortController()
+        abortResumo=ac
+        resumir.disabled=dias.disabled=true
+        pararResumo.hidden=false
+        rOut.replaceChildren()
+        rStatus.textContent='Consolidando eventos de auditoria…'
+        let titulo=null,textoEl=null,fontesMeta=[]
+        try {
+          const done=await apiStream(labsPath()+'assistente/resumo-auditoria/stream',{
+            unidade:unit.value||null,fonte:source.value||null,dias:Number(dias.value)
+          },{
+            onMeta(meta) {
+              if (!ativo()) return
+              fontesMeta=meta.fontes||[]
+              rStatus.textContent=date(meta.inicio)+' a '+date(meta.fim)+' · '+meta.escopo
+              if (meta.indicadores?.length) {
+                const contagens=add(rOut,'div','','ia-contagens')
+                for (const m of meta.indicadores) {
+                  const box=add(contagens,'div','')
+                  add(box,'strong',String(m.valor))
+                  add(box,'small',m.rotulo)
+                }
+              }
+              const bloco=add(rOut,'div','','ia-resumo-texto')
+              titulo=add(bloco,'strong','Resumo da auditoria · gerando…')
+              textoEl=add(bloco,'p','')
+            },
+            onDelta(chunk) {
+              if (ativo() && textoEl) textoEl.textContent+=chunk
+            }
+          },ac.signal)
+          if (!ativo() || !done) return
+          if (titulo) titulo.textContent=done.gerada?'Resumo da auditoria · IA':'Resumo estruturado · sem geração'
+          if (textoEl) textoEl.textContent=done.texto
+          const det=add(rOut,'details','','hx-review')
+          add(det,'summary','Conferir dados usados')
+          for (const linha of (done.fontes||fontesMeta)) add(det,'p',linha)
+        } catch(e) {
+          if (!ativo()) return
+          if (e.name==='AbortError') {
+            rStatus.textContent='Resumo interrompido.'
+            if (titulo) titulo.textContent='Resumo interrompido'
+          } else rStatus.textContent=e.message
+        } finally {
+          if (abortResumo===ac) abortResumo=null
+          if (ativo()) {
+            pararResumo.hidden=true
+            resumir.disabled=dias.disabled=false
+          }
+        }
+      }
+    }
     const notice=status(root)
     const rows=add(root,'div','','central-list')
     const pager=add(root,'div','','split central-pager')
@@ -104,7 +172,7 @@ const centrais=(()=>{
             if (id==='organizacao' && !data.organizacao) continue
             const module=({ia_visor:'manutencao_temperaturas',estoque_legado:'estoque_reagentes',reagentes:'estoque_reagentes',temperatura:'manutencao_temperaturas',
               equipamentos:'manutencao_temperaturas'})[id] || 'controle_qualidade'
-            if (modules && !['organizacao','relatorios','ia_chat','ia_voz','ia_prioridades'].includes(id) && !modules.includes(module)) continue
+            if (modules && !['organizacao','relatorios','ia_chat','ia_voz','ia_prioridades','ia_painel','ia_auditoria'].includes(id) && !modules.includes(module)) continue
             source.add(new Option(label,id))
           }
         }

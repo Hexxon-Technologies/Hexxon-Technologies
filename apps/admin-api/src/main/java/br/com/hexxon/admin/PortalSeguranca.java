@@ -38,7 +38,7 @@ class PortalSeguranca {
             .headers(h -> h.contentSecurityPolicy(c -> c.policyDirectives(
                 "default-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")))
             .authorizeHttpRequests(a -> a
-                .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                .dispatcherTypeMatchers(DispatcherType.ERROR,DispatcherType.ASYNC).permitAll()
                 .requestMatchers(HttpMethod.GET,"/labs","/labs/","/labs/temperatura","/labs/cobas","/labs/acessos","/labs/qualidade","/labs/reagentes","/labs/equipamentos","/labs/relatorios","/labs/auditoria","/labs/pendencias-cq","/portal","/portal/","/portal/index.html",
                     "/portal/labs.js","/portal/rotinas.js","/portal/estoque.js","/portal/manutencao.js","/portal/manutencao.css","/portal/temperatura.js","/portal/temperatura.css","/portal/relatorios.js","/portal/relatorios.css","/portal/institucional.js","/portal/triagem.js","/portal/assistencia.js","/portal/conversa.js","/portal/conversa.css","/portal/captura.js","/portal/assistencia.css","/portal/qualidade.js","/portal/portal.js","/portal/portal.css","/portal/biodiagnostico.svg","/portal/api/sessao").permitAll()
                 .requestMatchers(HttpMethod.POST,"/portal/api/aceitar").permitAll()
@@ -49,6 +49,7 @@ class PortalSeguranca {
                     "/portal/api/contextos/*/produtos/labs/temperatura/*",
                     "/portal/api/contextos/*/produtos/labs/relatorios/*",
                     "/portal/api/contextos/*/produtos/labs/assistente/*",
+                    "/portal/api/contextos/*/produtos/labs/assistente/*/stream",
                     "/portal/api/contextos/*/produtos/labs/cq/*","/portal/api/contextos/*/produtos/labs/pontos",
                     "/portal/api/contextos/*/produtos/labs/temperaturas").hasAuthority("CLIENTE")
                 .anyRequest().denyAll())
