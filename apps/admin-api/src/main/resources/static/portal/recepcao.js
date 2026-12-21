@@ -16,9 +16,9 @@ const recepcao=(()=>{
   }
   const MOD={PARTICULAR:'Particular',CONVENIO:'Convênio',SUS:'SUS'}
   const CAT={REQUISICAO:'Requisição médica',CARTEIRINHA:'Carteirinha',CARTAO_SUS:'Cartão SUS',DOCUMENTO:'Documento',OUTRO:'Outro'}
-  const ORIGEM={PACIENTE:'Paciente',IA:'Assistente IA',HUMANO_PAINEL:'Recepção (Painel)',HUMANO_CELULAR:'Recepção (Celular)',SISTEMA:'Sistema'}
+  const ORIGEM={PACIENTE:'Paciente',IA:'Hexxon Intelligence',HUMANO_PAINEL:'Recepção (Painel)',HUMANO_CELULAR:'Recepção (Celular)',SISTEMA:'Sistema'}
 
-  let state=null,tab='marcacoes',selectedChat=null,pollTimer=null,soundOn=false,lastAlertKey=''
+  let state=null,tab='marcacoes',selectedChat=null,chatFilter='',pollTimer=null,soundOn=false,lastAlertKey=''
 
   const el=id=>document.getElementById(id)
   const brDate=d=>d?d.split('-').reverse().join('/'):'—'
@@ -318,6 +318,29 @@ const recepcao=(()=>{
     if (m.registroCompulab) tag(stRow,'CompuLab #'+m.registroCompulab,'success')
 
     const actBtns=add(actPanel,'div','','hx-group')
+    const pdfUrl='/portal/api/'+ctxPath()+'/marcacoes/'+m.id+'/pdf?unidade='+state.unidade
+    const pdfLink=add(actBtns,'a','Imprimir ficha PDF','hx-btn')
+    pdfLink.href=pdfUrl;pdfLink.target='_blank';pdfLink.rel='noopener noreferrer'
+    btn(actBtns,'Copiar resumo completo',async ()=>{
+      const linhas=[
+        'Paciente: '+m.pacienteNome,
+        m.cpf?'CPF: '+m.cpf:'',
+        m.dataNascimento?'Nascimento: '+brDate(m.dataNascimento)+(m.sexoBiologico?' ('+m.sexoBiologico+')':''):'',
+        m.nomeMae?'Mãe: '+m.nomeMae:'',
+        m.cns?'CNS (SUS): '+m.cns:'',
+        'Agendamento: '+brDate(m.dataAgendada)+' às '+brTime(m.horaAgendada)+(m.coletaDomiciliar?' (Coleta domiciliar)':''),
+        'Modalidade: '+[modLabel,convExtra].filter(Boolean).join(' · ')+(m.carteiraNumero?' · Carteira '+m.carteiraNumero:''),
+        m.medicoNome?'Médico: '+[m.medicoNome,m.medicoCrm].filter(Boolean).join(' · '):'',
+        'Exames: '+(m.exames.map(e=>(e.codigo?e.codigo+' - ':'')+e.nome).join('; ') || 'Conferir na foto'),
+        m.orcamentoEstimadoCentavos!=null?'Orçamento particular estimado: '+brMoney(m.orcamentoEstimadoCentavos):''
+      ].filter(Boolean).join('\n')
+      try {
+        await navigator.clipboard.writeText(linhas)
+        setNotice('Resumo completo da ficha copiado para a área de transferência.')
+      } catch {
+        setNotice('Não foi possível copiar automaticamente neste navegador.')
+      }
+    })
     if (['PENDENTE','AGUARDANDO_COMPLEMENTO'].includes(m.status)) {
       btn(actBtns,'Assumir digitação',async ()=>{
         try {
@@ -346,8 +369,15 @@ const recepcao=(()=>{
       const regIn=add(regLabel,'input')
       regIn.placeholder='Ex.: 206977';regIn.maxLength=40;regIn.value=m.registroCompulab||''
       const msgLabel=add(launchBox,'label','Mensagem de confirmação / preparo para o WhatsApp (opcional)','hx-field')
+      const presetsComp=add(launchBox,'div','','rec-presets')
       const msgIn=add(msgLabel,'textarea')
       msgIn.value='Seu agendamento para '+brDate(m.dataAgendada)+' às '+brTime(m.horaAgendada)+' foi confirmado pela nossa recepção! Lembre-se de seguir as orientações de jejum/preparo.'
+      for (const [lbl,txt] of [
+        ['Confirmar coleta','Seu agendamento para '+brDate(m.dataAgendada)+' às '+brTime(m.horaAgendada)+' foi confirmado pela nossa recepção! Lembre-se de seguir as orientações de jejum/preparo e levar documento com foto.'],
+        ['Foto desfocada','Olá! A foto da sua requisição médica ficou um pouco desfocada. Poderia enviar outra imagem mais nítida e bem iluminada para conferirmos os exames?'],
+        ['Pedir carteirinha','Olá! Para adiantar seu cadastro no convênio, poderia enviar uma foto da frente e do verso da sua carteirinha?'],
+        ['Pedir Cartão SUS','Olá! Para concluirmos sua marcação pelo SUS, poderia enviar uma foto do seu Cartão SUS (CNS) junto com a requisição médica?']
+      ]) btn(presetsComp,lbl,()=>{ msgIn.value=txt },'rec-copy-btn')
       const finalBtns=add(launchBox,'div','','hx-group')
       btn(finalBtns,'Marcar como lançado no CompuLab',async ()=>{
         try {
@@ -618,15 +648,31 @@ const recepcao=(()=>{
   function renderConversas() {
     const list=el('recChatList')
     list.replaceChildren()
-    if (!state.conversas.length) {
-      add(list,'p','Nenhuma conversa ainda. Use "Simular paciente WhatsApp" para testar o fluxo.')
+    const filterBar=add(list,'div','','rec-chat-filters')
+    for (const [code,lbl] of [
+      ['','Todas ('+state.conversas.length+')'],
+      ['AGUARDANDO_HUMANO','Aguardando humano'],
+      ['HUMANO_ATIVO','Humano'],
+      ['IA_ATIVA','IA ativa'],
+      ['COM_MARCACAO','Com pré-marcação']
+    ]) {
+      const fb=btn(filterBar,lbl,()=>{ chatFilter=code; renderConversas() },'rec-copy-btn '+(chatFilter===code?'primary':''))
+      fb.setAttribute('aria-pressed',String(chatFilter===code))
+    }
+    const filtered=state.conversas.filter(cv=>{
+      if (chatFilter==='COM_MARCACAO') return Boolean(cv.marcacaoId)
+      if (chatFilter) return cv.modo===chatFilter
+      return true
+    })
+    if (!filtered.length) {
+      add(list,'p',state.conversas.length?'Nenhuma conversa neste filtro.':'Nenhuma conversa ainda. Use "Simular paciente WhatsApp" para testar o fluxo.')
       el('recChatThread').replaceChildren(add(document.createElement('p'),'p','Selecione ou simule uma conversa para começar.'))
       return
     }
-    if (!selectedChat || !state.conversas.some(c=>c.id===selectedChat)) {
-      selectedChat=state.conversas[0].id
+    if (!selectedChat || !filtered.some(c=>c.id===selectedChat)) {
+      selectedChat=filtered[0].id
     }
-    for (const cv of state.conversas) {
+    for (const cv of filtered) {
       const b=add(list,'button','','rec-chat-item')
       b.type='button'
       b.setAttribute('aria-current',String(cv.id===selectedChat))
@@ -635,11 +681,11 @@ const recepcao=(()=>{
       add(top,'strong',cv.contatoNome || cv.telefone)
       const [mLabel,mState]=MODOS_CHAT[cv.modo]||[cv.modo,'']
       tag(top,mLabel,mState)
-      add(b,'small',cv.telefone+(cv.naoLidas?' · '+cv.naoLidas+' nova(s)':''))
+      add(b,'small',cv.telefone+(cv.naoLidas?' · '+cv.naoLidas+' nova(s)':'')+(cv.marcacaoId?' · Ficha criada':''))
       add(b,'small',cv.ultimaPrevia || 'Sem mensagens')
       b.onclick=()=>{ selectedChat=cv.id; renderConversas() }
     }
-    loadChatThread(state.conversas.find(c=>c.id===selectedChat))
+    loadChatThread(filtered.find(c=>c.id===selectedChat))
   }
 
   async function loadChatThread(cv) {
@@ -724,11 +770,20 @@ const recepcao=(()=>{
     const rowBtns=add(form,'div','','hx-group')
     const send=add(rowBtns,'button','Enviar resposta humana','hx-btn primary')
     send.type='submit'
+    const simFile=add(rowBtns,'input')
+    simFile.type='file';simFile.accept='image/jpeg,image/png,image/webp'
+    simFile.title='Foto opcional para simular envio do paciente'
     btn(rowBtns,'Simular nova mensagem do paciente',async ()=>{
-      if (!txt.value.trim()) { setNotice('Digite no campo acima a mensagem fictícia do paciente.'); return }
-      const resp=await api(ctxPath()+'/conversas',{acao:'simular_paciente',unidade:state.unidade,id:cv.id,conteudo:txt.value.trim()})
-      txt.value=''
+      if (!txt.value.trim() && !simFile.files?.length) { setNotice('Digite no campo acima ou escolha uma foto fictícia do paciente.'); return }
+      let anexo=null
+      if (simFile.files?.length) {
+        const b64=await readFileBase64(simFile.files[0])
+        anexo={categoria:'REQUISICAO',nome:simFile.files[0].name,tipo:simFile.files[0].type,base64:b64,legibilidade:'NAO_AVALIADA'}
+      }
+      const resp=await api(ctxPath()+'/conversas',{acao:'simular_paciente',unidade:state.unidade,id:cv.id,conteudo:txt.value.trim(),anexo})
+      txt.value='';simFile.value=''
       if (resp.modo==='AGUARDANDO_HUMANO') notify('Atendimento transferido','Paciente aguardando resposta da recepção.')
+      if (resp.marcacaoId) setNotice('Pré-marcação criada automaticamente pela Hexxon Intelligence!')
       await load(state.unidade,state.dataAgenda)
     })
     form.onsubmit=async e=>{
@@ -788,6 +843,13 @@ const recepcao=(()=>{
   function renderAgenda() {
     const grid=el('recAgendaSlots')
     grid.replaceChildren()
+    let exportBtn=el('recAgendaCsvLink')
+    if (!exportBtn) {
+      const head=el('recPanel_agenda').querySelector('.split')
+      exportBtn=add(head,'a','Exportar agenda CSV','hx-btn')
+      exportBtn.id='recAgendaCsvLink'
+    }
+    exportBtn.href='/portal/api/'+ctxPath()+'/agenda/csv?unidade='+state.unidade+'&data='+state.dataAgenda
     for (const s of state.agendaDia) {
       const card=add(grid,'div','','rec-slot')
       if (s.livres===0) card.dataset.full='true'
@@ -804,6 +866,14 @@ const recepcao=(()=>{
     host.replaceChildren()
     el('recNewPreco').hidden=!state.podeConfigurar
     el('recImportCsv').hidden=!state.podeConfigurar
+    let csvLink=el('recPrecosCsvLink')
+    if (!csvLink) {
+      const tools=el('recNewPreco').parentElement
+      csvLink=add(tools,'a','Baixar CSV / Modelo','hx-btn')
+      csvLink.id='recPrecosCsvLink'
+      tools.prepend(csvLink)
+    }
+    csvLink.href='/portal/api/'+ctxPath()+'/precos/csv?unidade='+state.unidade
     const q=(el('recPrecoSearch').value||'').trim().toLowerCase()
     const items=state.precos.filter(p=>!q || [p.codigo,p.nome,p.sinonimos].join(' ').toLowerCase().includes(q))
     if (!items.length) { add(host,'p','Nenhum exame cadastrado na tabela particular desta unidade.'); return }

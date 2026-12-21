@@ -124,4 +124,30 @@ class RecepcaoIATest {
             srv.stop(0);
         }
     }
+
+    @Test
+    void enviaTemplateMetaForaDaJanela24h() throws Exception {
+        var recebido=new java.util.concurrent.atomic.AtomicReference<String>("");
+        var srv=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
+        srv.createContext("/v21.0/1234567890/messages",ex->{
+            recebido.set(new String(ex.getRequestBody().readAllBytes(),StandardCharsets.UTF_8));
+            byte[] out="{\"messages\":[{\"id\":\"wamid.tpl1\"}]}".getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().add("Content-Type","application/json");
+            ex.sendResponseHeaders(200,out.length);
+            ex.getResponseBody().write(out);
+            ex.close();
+        });
+        srv.start();
+        try {
+            String base="http://127.0.0.1:"+srv.getAddress().getPort()+"/v21.0";
+            var wa=new WhatsAppCliente(JSON,"tok-meta","sec-meta","ver-meta",base);
+            assertTrue(wa.enviarTemplate("1234567890","+55 (53) 99999-1111","confirmacao_coleta","pt_BR",
+                List.of("Maria","22/12 às 08:30")));
+            assertTrue(recebido.get().contains("\"type\":\"template\""));
+            assertTrue(recebido.get().contains("confirmacao_coleta"));
+            assertTrue(recebido.get().contains("5553999991111"));
+        } finally {
+            srv.stop(0);
+        }
+    }
 }

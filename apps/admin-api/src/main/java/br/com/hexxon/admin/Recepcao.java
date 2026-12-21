@@ -3,8 +3,22 @@ package br.com.hexxon.admin;
 import br.com.hexxon.admin.GestaoEmpresaService.Falha;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.lowagie.text.Document;
+import com.lowagie.text.Element;
+import com.lowagie.text.Font;
+import com.lowagie.text.FontFactory;
+import com.lowagie.text.Image;
+import com.lowagie.text.PageSize;
+import com.lowagie.text.Paragraph;
+import com.lowagie.text.Phrase;
+import com.lowagie.text.pdf.PdfPCell;
+import com.lowagie.text.pdf.PdfPTable;
+import com.lowagie.text.pdf.PdfWriter;
+import java.awt.Color;
+import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
@@ -35,6 +49,7 @@ class Recepcao {
     private static final Set<String> TIPOS_FOTO=Set.of("image/jpeg","image/png","image/webp");
     private static final int MAX_FOTO_BYTES=3*1024*1024;
     private static final int MAX_AUDIO_BYTES=10*1024*1024;
+    private static final DateTimeFormatter DATA_FMT=DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final DateTimeFormatter HORA_FMT=DateTimeFormatter.ofPattern("HH:mm");
 
     private final PortalCliente portal;
@@ -43,15 +58,17 @@ class Recepcao {
     private final ObjectMapper json;
     private final RecepcaoIA ia;
     private final WhatsAppCliente whatsApp;
+    private final Institucional institucional;
 
     Recepcao(PortalCliente portal,RotinasLabs rotinas,JdbcClient db,ObjectMapper json,
-             RecepcaoIA ia,WhatsAppCliente whatsApp) {
+             RecepcaoIA ia,WhatsAppCliente whatsApp,Institucional institucional) {
         this.portal=portal;
         this.rotinas=rotinas;
         this.db=db;
         this.json=json;
         this.ia=ia;
         this.whatsApp=whatsApp;
+        this.institucional=institucional;
     }
 
     record Config(boolean iaAtiva,String modoWhatsapp,LocalTime expedienteInicio,LocalTime expedienteFim,
@@ -963,6 +980,221 @@ class Recepcao {
             .header("X-Content-Type-Options","nosniff")
             .contentType(MediaType.parseMediaType(bin.tipo()))
             .body(bin.dados());
+    }
+
+    @GetMapping("/agenda/csv")
+    @Transactional(readOnly=true)
+    public ResponseEntity<byte[]> exportarAgendaCsv(@AuthenticationPrincipal PortalCliente.Conta conta,
+                                                    @PathVariable UUID vinculo,@RequestParam UUID unidade,
+                                                    @RequestParam(required=false) LocalDate data) {
+        var c=autorizar(conta,vinculo,unidade,false);
+        LocalDate alvo=data==null ? LocalDate.now() : data;
+        var linhas=listarMarcacoes(c.organizacaoId(),unidade).stream()
+            .filter(m->alvo.equals(m.dataAgendada()) && !"CANCELADO".equals(m.status()))
+            .sorted(Comparator.comparing(MarcacaoResumo::horaAgendada).thenComparing(MarcacaoResumo::pacienteNome))
+            .toList();
+        var sb=new StringBuilder("\uFEFFData;Horário;Paciente;CPF;Modalidade;Convênio;Celular;Coleta Domiciliar;Urgente;Exames;Orçamento Particular;Situação;Registro CompuLab\r\n");
+        for (var m : linhas) {
+            String exs=m.exames().stream().map(ExameItem::nome).reduce((a,b)->a+" | "+b).orElse("");
+            String orc=m.orcamentoEstimadoCentavos()==null ? "" : String.format(Locale.forLanguageTag("pt-BR"),"%.2f",m.orcamentoEstimadoCentavos()/100.0);
+            sb.append(String.join(";",
+                csvCelula(m.dataAgendada().format(DATA_FMT)),
+                csvCelula(m.horaAgendada().format(HORA_FMT)),
+                csvCelula(m.pacienteNome()),
+                csvCelula(m.cpf()),
+                csvCelula(m.modalidade()),
+                csvCelula(m.convenioNome()),
+                csvCelula(m.celular()),
+                m.coletaDomiciliar()?"Sim":"Não",
+                m.urgente()?"Sim":"Não",
+                csvCelula(exs),
+                csvCelula(orc),
+                csvCelula(m.status()),
+                csvCelula(m.registroCompulab())
+            )).append("\r\n");
+        }
+        return ResponseEntity.ok()
+            .cacheControl(CacheControl.noStore().cachePrivate())
+            .header("Content-Disposition","attachment; filename=agenda-manha-"+alvo+".csv")
+            .header("X-Content-Type-Options","nosniff")
+            .contentType(MediaType.parseMediaType("text/csv;charset=UTF-8"))
+            .body(sb.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    @GetMapping("/precos/csv")
+    @Transactional(readOnly=true)
+    public ResponseEntity<byte[]> exportarPrecosCsv(@AuthenticationPrincipal PortalCliente.Conta conta,
+                                                    @PathVariable UUID vinculo,@RequestParam UUID unidade) {
+        var c=autorizar(conta,vinculo,unidade,false);
+        var precos=db.sql("""
+            SELECT id,codigo,nome,sinonimos,preco_centavos,jejum_horas,preparo,ativo,revisao
+            FROM labs.recepcao_preco_exame WHERE organizacao_id=? AND unidade_id=? AND ativo
+            ORDER BY nome ASC
+            """).params(c.organizacaoId(),unidade).query(PrecoExame.class).list();
+        var sb=new StringBuilder("\uFEFFcodigo;nome;sinonimos;preco;jejum_horas;preparo\r\n");
+        if (precos.isEmpty()) {
+            sb.append("GLIC;Glicose;glicemia,acucar;18,50;8;Jejum de 8h, água liberada\r\n");
+            sb.append("HEMO;Hemograma Completo;hemograma,sangue;28,00;0;Não exige jejum obrigatório\r\n");
+            sb.append("COL;Colesterol Total;colesterol;22,00;12;Jejum de 12h\r\n");
+        } else {
+            for (var p : precos) {
+                sb.append(String.join(";",
+                    csvCelula(p.codigo()),
+                    csvCelula(p.nome()),
+                    csvCelula(p.sinonimos()),
+                    String.format(Locale.forLanguageTag("pt-BR"),"%.2f",p.precoCentavos()/100.0),
+                    p.jejumHoras()==null ? "" : String.valueOf(p.jejumHoras()),
+                    csvCelula(p.preparo())
+                )).append("\r\n");
+            }
+        }
+        return ResponseEntity.ok()
+            .cacheControl(CacheControl.noStore().cachePrivate())
+            .header("Content-Disposition","attachment; filename=tabela-particular-recepcao.csv")
+            .header("X-Content-Type-Options","nosniff")
+            .contentType(MediaType.parseMediaType("text/csv;charset=UTF-8"))
+            .body(sb.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    @GetMapping("/marcacoes/{id}/pdf")
+    @Transactional(readOnly=true)
+    public ResponseEntity<byte[]> fichaCompulabPdf(@AuthenticationPrincipal PortalCliente.Conta conta,
+                                                   @PathVariable UUID vinculo,@PathVariable UUID id,
+                                                   @RequestParam UUID unidade) {
+        var c=autorizar(conta,vinculo,unidade,false);
+        var marcacao=listarMarcacoes(c.organizacaoId(),unidade).stream()
+            .filter(m->m.id().equals(id)).findFirst()
+            .orElseThrow(()->new Falha(NOT_FOUND,"Marcação não encontrada."));
+        var inst=institucional.carregar(c.organizacaoId(),false);
+        String unidadeNome=rotinas.unidades(c).stream().filter(u->u.id().equals(unidade))
+            .map(RotinasLabs.Unidade::nome).findFirst().orElse("");
+        Color corMarca=corMarcaSegura(c.cor());
+        byte[] primeiraFoto=db.sql("""
+            SELECT dados FROM labs.recepcao_anexo
+            WHERE organizacao_id=? AND unidade_id=? AND marcacao_id=? AND tipo IN ('image/jpeg','image/png')
+            ORDER BY CASE categoria WHEN 'REQUISICAO' THEN 0 ELSE 1 END, criado_em ASC LIMIT 1
+            """).params(c.organizacaoId(),unidade,id).query(byte[].class).optional().orElse(null);
+
+        byte[] pdf=gerarPdfFichaCompulab(c.empresa(),unidadeNome,inst,corMarca,marcacao,primeiraFoto);
+        return ResponseEntity.ok()
+            .cacheControl(CacheControl.noStore().cachePrivate())
+            .header("Content-Disposition","inline; filename=ficha-compulab-"+marcacao.dataAgendada()+".pdf")
+            .header("X-Content-Type-Options","nosniff")
+            .contentType(MediaType.APPLICATION_PDF)
+            .body(pdf);
+    }
+
+    private static String csvCelula(String v) {
+        String s=v==null ? "" : v.replace("\r"," ").replace("\n"," ").trim();
+        if (!s.isEmpty() && "=+-@\t".indexOf(s.charAt(0))>=0) s="'"+s;
+        if (s.contains(";") || s.contains("\"")) s="\""+s.replace("\"","\"\"")+"\"";
+        return s;
+    }
+
+    private static Color corMarcaSegura(String hex) {
+        if (hex!=null && hex.matches("#[0-9a-fA-F]{6}")) {
+            try { return Color.decode(hex); } catch (NumberFormatException ignored) {}
+        }
+        return new Color(0x54,0x2F,0x83);
+    }
+
+    private static byte[] gerarPdfFichaCompulab(String empresa,String unidadeNome,Institucional.Dados inst,
+                                                Color cor,MarcacaoResumo m,byte[] foto) {
+        try (var out=new ByteArrayOutputStream()) {
+            var doc=new Document(PageSize.A4,36,36,36,36);
+            PdfWriter.getInstance(doc,out);
+            doc.open();
+            Font fTitulo=FontFactory.getFont(FontFactory.HELVETICA_BOLD,15,cor);
+            Font fSub=FontFactory.getFont(FontFactory.HELVETICA,9,new Color(0x59,0x62,0x58));
+            Font fSec=FontFactory.getFont(FontFactory.HELVETICA_BOLD,10,Color.WHITE);
+            Font fLbl=FontFactory.getFont(FontFactory.HELVETICA_BOLD,8,new Color(0x59,0x62,0x58));
+            Font fVal=FontFactory.getFont(FontFactory.HELVETICA,9,new Color(0x20,0x28,0x20));
+
+            String cab=inst.razaoSocial().isBlank() ? empresa : inst.razaoSocial();
+            doc.add(new Paragraph(cab+" · Pré-Ficha de Recepção (CompuLab)",fTitulo));
+            var meta=new ArrayList<String>();
+            if (!unidadeNome.isBlank()) meta.add("Unidade: "+unidadeNome);
+            if (!inst.cnpj().isBlank()) meta.add("CNPJ: "+inst.cnpj());
+            if (!inst.cnes().isBlank()) meta.add("CNES: "+inst.cnes());
+            meta.add("Agendado: "+m.dataAgendada().format(DATA_FMT)+" às "+m.horaAgendada().format(HORA_FMT));
+            meta.add("Situação: "+m.status());
+            if (!m.registroCompulab().isBlank()) meta.add("CompuLab #"+m.registroCompulab());
+            var pMeta=new Paragraph(String.join(" · ",meta),fSub);
+            pMeta.setSpacingAfter(10);
+            doc.add(pMeta);
+
+            adicionarSecaoPdf(doc,"1. Identificação do Paciente (CompuLab · Ficha)",cor,fSec,fLbl,fVal,new String[][]{
+                {"Paciente",m.pacienteNome(),"CPF",m.cpf()},
+                {"Nascimento",m.dataNascimento()==null?"":m.dataNascimento().format(DATA_FMT),"Sexo biológico",m.sexoBiologico()},
+                {"Nome da mãe",m.nomeMae(),"Nome social / Resp.",String.join(" · ",List.of(m.nomeSocial(),m.responsavel()).stream().filter(s->!s.isBlank()).toList())},
+                {"CNS (Cartão SUS)",m.cns(),"Raça / Etnia (BPA-I)",String.join(" · ",List.of(m.racaCor(),m.etnia()).stream().filter(s->!s.isBlank()).toList())}
+            });
+            String end=String.join(", ",List.of(m.endereco(),m.numero(),m.complemento(),m.bairro(),m.cidade(),m.uf()).stream().filter(s->!s.isBlank()).toList());
+            adicionarSecaoPdf(doc,"2. Contato, Laudo e Endereço",cor,fSec,fLbl,fVal,new String[][]{
+                {"Celular / WhatsApp",m.celular(),"Enviar laudo por",m.enviarLaudoPor()},
+                {"E-mail",m.email(),"CEP / IBGE",String.join(" · ",List.of(m.cep(),m.codIbge()).stream().filter(s->!s.isBlank()).toList())},
+                {"Endereço completo",end,"Coleta domiciliar / Urg.",(m.coletaDomiciliar()?"CDom Sim":"Unidade")+(m.urgente()?" · URGENTE":"")}
+            });
+            String exs=m.exames().stream().map(e->(e.codigo().isBlank()?"":e.codigo()+" - ")+e.nome()).reduce((a,b)->a+"; "+b).orElse("Conferir na requisição anexa");
+            String orc=m.orcamentoEstimadoCentavos()==null ? "—" : "R$ "+String.format(Locale.forLanguageTag("pt-BR"),"%.2f",m.orcamentoEstimadoCentavos()/100.0);
+            adicionarSecaoPdf(doc,"3. Convênio, Médico e Exames (CompuLab · Exames / Carteiras)",cor,fSec,fLbl,fVal,new String[][]{
+                {"Modalidade / Convênio",m.modalidade()+(m.convenioNome().isBlank()?"":" · "+m.convenioNome()),"Carteira / Validade",String.join(" · ",List.of(m.carteiraNumero(),m.carteiraValidade()).stream().filter(s->!s.isBlank()).toList())},
+                {"Médico / CRM",String.join(" · ",List.of(m.medicoNome(),m.medicoCrm()).stream().filter(s->!s.isBlank()).toList()),"Guia / Autorização",String.join(" · ",List.of(m.guiaNumero(),m.guiaAutorizacao()).stream().filter(s->!s.isBlank()).toList())},
+                {"Exames solicitados",exs,"Orçamento estimado",orc}
+            });
+
+            if (m.triagem()!=null && !m.triagem().isEmpty()) {
+                String triTxt=m.triagem().entrySet().stream()
+                    .filter(e->e.getValue()!=null && !String.valueOf(e.getValue()).isBlank())
+                    .map(e->e.getKey()+": "+e.getValue()).reduce((a,b)->a+" · "+b).orElse("");
+                if (!triTxt.isBlank()) {
+                    var pTri=new Paragraph("Triagem pré-analítica: "+triTxt,fVal);
+                    pTri.setSpacingBefore(6);
+                    doc.add(pTri);
+                }
+            }
+            if (foto!=null && foto.length>0) {
+                try {
+                    Image img=Image.getInstance(foto);
+                    img.scaleToFit(240,180);
+                    img.setSpacingBefore(8);
+                    doc.add(new Paragraph("Prévia da requisição médica anexa:",fLbl));
+                    doc.add(img);
+                } catch (Exception ignored) {}
+            }
+            String lgpd=m.aceiteLgpdEm()==null ? "Aceite LGPD pendente de confirmação presencial." : "Aceite LGPD registrado em "+m.aceiteLgpdEm()+".";
+            var pRod=new Paragraph(lgpd+(inst.rodapeDocumentos().isBlank()?"":"\n"+inst.rodapeDocumentos()),fSub);
+            pRod.setSpacingBefore(10);
+            doc.add(pRod);
+            doc.close();
+            return out.toByteArray();
+        } catch (Exception e) {
+            throw new Falha(INTERNAL_SERVER_ERROR,"Não foi possível gerar o PDF da ficha.");
+        }
+    }
+
+    private static void adicionarSecaoPdf(Document doc,String titulo,Color cor,Font fSec,Font fLbl,Font fVal,String[][] linhas) throws Exception {
+        var tbl=new PdfPTable(2);
+        tbl.setWidthPercentage(100);
+        tbl.setSpacingBefore(6);
+        var head=new PdfPCell(new Phrase(titulo,fSec));
+        head.setColspan(2);
+        head.setBackgroundColor(cor);
+        head.setPadding(5);
+        head.setBorderColor(cor);
+        tbl.addCell(head);
+        for (String[] l : linhas) {
+            for (int i=0;i<4;i+=2) {
+                var p=new Paragraph();
+                p.add(new Phrase(l[i]+":\n",fLbl));
+                p.add(new Phrase(l[i+1]==null || l[i+1].isBlank() ? "—" : l[i+1],fVal));
+                var cell=new PdfPCell(p);
+                cell.setPadding(5);
+                cell.setBorderColor(new Color(0xDC,0xE0,0xD6));
+                tbl.addCell(cell);
+            }
+        }
+        doc.add(tbl);
     }
 
     @GetMapping("/conversas/{id}/mensagens")

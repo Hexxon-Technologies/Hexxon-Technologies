@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -80,6 +81,43 @@ class WhatsAppCliente {
                 "to",para,
                 "type","text",
                 "text",Map.of("preview_url",false,"body",mensagem)
+            ));
+            var req=HttpRequest.newBuilder(URI.create(baseUrl+"/"+phoneNumberId+"/messages"))
+                .timeout(Duration.ofSeconds(12))
+                .header("Authorization","Bearer "+accessToken)
+                .header("Content-Type","application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body,StandardCharsets.UTF_8))
+                .build();
+            var resp=http.send(req,HttpResponse.BodyHandlers.discarding());
+            return resp.statusCode()>=200 && resp.statusCode()<300;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    boolean enviarTemplate(String phoneNumberId,String destinatario,String templateNome,
+                           String idioma,List<String> parametros) {
+        if (!tokenConfigurado() || phoneNumberId==null || phoneNumberId.isBlank()
+                || destinatario==null || destinatario.isBlank()
+                || templateNome==null || templateNome.isBlank()) {
+            return false;
+        }
+        String para=destinatario.replaceAll("\\D","");
+        if (para.length()<10) return false;
+        String lang=(idioma==null || idioma.isBlank()) ? "pt_BR" : idioma.trim();
+        try {
+            var tpl=new java.util.LinkedHashMap<String,Object>();
+            tpl.put("name",templateNome.trim());
+            tpl.put("language",Map.of("code",lang));
+            if (parametros!=null && !parametros.isEmpty()) {
+                var params=parametros.stream().map(v->Map.<String,Object>of("type","text","text",v==null?"":v)).toList();
+                tpl.put("components",List.of(Map.of("type","body","parameters",params)));
+            }
+            String body=json.writeValueAsString(Map.of(
+                "messaging_product","whatsapp",
+                "to",para,
+                "type","template",
+                "template",tpl
             ));
             var req=HttpRequest.newBuilder(URI.create(baseUrl+"/"+phoneNumberId+"/messages"))
                 .timeout(Duration.ofSeconds(12))
