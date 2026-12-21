@@ -52,13 +52,15 @@ class ResumosIA {
         Map.entry("ia_auditoria","Resumo da auditoria")
     );
 
+    private final IntelligenceGateway gateway;
     private final PortalCliente portal;
     private final RotinasLabs rotinas;
     private final Qualidade cq;
     private final Assistencia eventos;
     private final JdbcClient db;
 
-    ResumosIA(PortalCliente portal,RotinasLabs rotinas,Qualidade cq,Assistencia eventos,JdbcClient db) {
+    ResumosIA(IntelligenceGateway gateway,PortalCliente portal,RotinasLabs rotinas,Qualidade cq,Assistencia eventos,JdbcClient db) {
+        this.gateway=gateway;
         this.portal=portal;
         this.rotinas=rotinas;
         this.cq=cq;
@@ -172,11 +174,16 @@ class ResumosIA {
         return executarStream(conta,vinculo,ctx,res);
     }
 
+    private String remoto(ContextoResumo ctx) {
+        return gateway.gerar(ctx.area().contexto().organizacaoId(),ctx.unidade(),ctx.recurso().toUpperCase(Locale.ROOT),
+            ctx.prompt(),true);
+    }
     private RespostaResumo executarSincrono(PortalCliente.Conta conta,UUID vinculo,ContextoResumo ctx) {
         String texto=ctx.guia();
         boolean gerada=false;
         try {
-            texto=MotoresIA.gerar(ctx.prompt(),0);
+            texto=remoto(ctx);
+            if(texto==null)texto=MotoresIA.gerar(ctx.prompt(),0);
             gerada=true;
         } catch (Falha f) {
             if (f.status!=SERVICE_UNAVAILABLE && f.status!=TOO_MANY_REQUESTS) throw f;
@@ -197,7 +204,9 @@ class ResumosIA {
             String texto;
             boolean gerada=false;
             try {
-                texto=MotoresIA.gerarStream(ctx.prompt(),canal::delta,canal::cancelado);
+                texto=remoto(ctx);
+                if(texto==null)texto=MotoresIA.gerarStream(ctx.prompt(),canal::delta,canal::cancelado);
+                else MotoresIA.transmitirTexto(texto,canal::delta,canal::cancelado);
                 gerada=true;
             } catch (Falha f) {
                 if (f.status!=SERVICE_UNAVAILABLE && f.status!=TOO_MANY_REQUESTS) throw f;

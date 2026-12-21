@@ -31,24 +31,21 @@ class RecepcaoIA {
     private final ObjectMapper json;
     private final JdbcClient db;
     private final HttpClient http;
-    private final String apiKey;
-    private final String openaiBaseUrl;
+    private final IntelligenceGateway gateway;
     private final String cepBaseUrl;
 
     RecepcaoIA(ObjectMapper json,JdbcClient db,
-               @Value("${HX_OPENAI_API_KEY:}") String apiKey,
-               @Value("${hexxon.openai.base-url:https://api.openai.com/v1}") String openaiBaseUrl,
+               IntelligenceGateway gateway,
                @Value("${hexxon.cep.base-url:https://viacep.com.br/ws}") String cepBaseUrl) {
         this.json=json;
         this.db=db;
-        this.apiKey=apiKey==null ? "" : apiKey.trim();
-        this.openaiBaseUrl=openaiBaseUrl.replaceAll("/+$","");
+        this.gateway=gateway;
         this.cepBaseUrl=cepBaseUrl.replaceAll("/+$","");
         this.http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build();
     }
 
-    boolean configurada() {
-        return !apiKey.isBlank();
+    boolean configurada(UUID org) {
+        return gateway.habilitada(org,true);
     }
 
     record EnderecoCep(String cep,String endereco,String bairro,String cidade,String uf,String codIbge) {}
@@ -60,18 +57,6 @@ class RecepcaoIA {
                         boolean finalizarMarcacao,Map<String,Object> dadosExtraidos,String motor) {}
 
     private record RespostaJson(JsonNode dados,int tokensEntrada,int tokensSaida) {}
-
-    private void registrarConsumo(UUID org,UUID unidade,String canal,String modelo,int inTok,int outTok,int segAudio) {
-        if (org==null || unidade==null || db==null) return;
-        // Estimativa conservadora em micro-USD (1 USD = 1_000_000 micro-USD) para acompanhamento de custo por instituição.
-        long microUsd=estimarMicroUsd(modelo,inTok,outTok,segAudio);
-        db.sql("""
-            INSERT INTO labs.recepcao_ia_consumo(organizacao_id,unidade_id,canal,provedor,modelo,
-                tokens_entrada,tokens_saida,duracao_segundos,custo_estimado_microusd)
-            VALUES (?,?,?,'openai',?,?,?,?,?)
-            """).params(org,unidade,canal,modelo,Math.max(0,inTok),Math.max(0,outTok),
-            Math.max(0,segAudio),Math.max(0L,microUsd)).update();
-    }
 
     static long estimarMicroUsd(String modelo,int inTok,int outTok,int segAudio) {
         String m=modelo==null ? "" : modelo.toLowerCase(Locale.ROOT);
@@ -113,10 +98,10 @@ class RecepcaoIA {
     }
 
     ExtracaoDocumento analisarImagem(UUID org,UUID unidade,Recepcao.Config cfg,byte[] dados,String mimeType) {
-        if (!configurada() || dados==null || dados.length==0) {
+        if (!configurada(org) || dados==null || dados.length==0) {
             return new ExtracaoDocumento("REQUISICAO","NAO_AVALIADA","",Map.of(),List.of(),"LOCAL_FALLBACK");
         }
-        String modelo=cfg.openaiModeloVisao().isBlank()?"gpt-4.1":cfg.openaiModeloVisao();
+        String modelo=IntelligenceGateway.ANALISE;
         try {
             String dataUri="data:"+mimeType+";base64,"+Base64.getEncoder().encodeToString(dados);
             String prompt="""
@@ -150,9 +135,8 @@ class RecepcaoIA {
                     ))
                 )
             );
-            var res=chamarChatJson(body,Duration.ofSeconds(30));
+            var res=chamarChatJson(org,unidade,"VISAO",body);
             if (res==null) return new ExtracaoDocumento("REQUISICAO","NAO_AVALIADA","",Map.of(),List.of(),"OPENAI_ERRO");
-            registrarConsumo(org,unidade,"recepcao_whatsapp_visao",modelo,res.tokensEntrada(),res.tokensSaida(),0);
             JsonNode out=res.dados();
             String cat=out.path("categoria").asText("REQUISICAO").toUpperCase(Locale.ROOT);
             if (!CATEGORIAS.contains(cat)) cat="REQUISICAO";
@@ -184,8 +168,8 @@ class RecepcaoIA {
     }
 
     String transcreverAudio(UUID org,UUID unidade,Recepcao.Config cfg,byte[] dados,String nomeArquivo,String mimeType) {
-        if (!configurada() || dados==null || dados.length==0 || dados.length>MAX_AUDIO_BYTES) return "";
-        String modelo=cfg.openaiModeloAudio().isBlank() ? "gpt-4o-mini-transcribe" : cfg.openaiModeloAudio();
+        if (!configurada(org) || dados==null || dados.length==0 || dados.length>MAX_AUDIO_BYTES) return "";
+        String modelo=IntelligenceGateway.AUDIO;
         try {
             String boundary="----HexxonBoundary"+UUID.randomUUID().toString().replace("-","");
             String nome=(nomeArquivo==null || nomeArquivo.isBlank()) ? "audio.ogg" : nomeArquivo.replace("\"","");
@@ -199,17 +183,8 @@ class RecepcaoIA {
             baos.write(dados);
             baos.write(("\r\n--"+boundary+"--\r\n").getBytes(StandardCharsets.UTF_8));
 
-            var req=HttpRequest.newBuilder(URI.create(openaiBaseUrl+"/audio/transcriptions"))
-                .timeout(Duration.ofSeconds(25))
-                .header("Authorization","Bearer "+apiKey)
-                .header("Content-Type","multipart/form-data; boundary="+boundary)
-                .POST(HttpRequest.BodyPublishers.ofByteArray(baos.toByteArray()))
-                .build();
-            var resp=http.send(req,HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (resp.statusCode()<200 || resp.statusCode()>=300) return "";
-            int segEstimados=Math.max(1,dados.length/4000);
-            registrarConsumo(org,unidade,"recepcao_whatsapp_audio",modelo,0,0,segEstimados);
-            return json.readTree(resp.body()).path("text").asText("").trim();
+            var audio=gateway.audio(org,unidade,boundary,baos.toByteArray(),Math.max(1,dados.length/4000));
+            return audio==null?"":audio.path("text").asText("").trim();
         } catch (Exception e) {
             return "";
         }
@@ -226,7 +201,7 @@ class RecepcaoIA {
                                Map<String,Object> rascunhoAtual,int totalAnexos,
                                List<Recepcao.MensagemItem> historico,String mensagemAtual,
                                ExtracaoDocumento extracaoRecente) {
-        if (configurada()) {
+        if (configurada(org)) {
             var viaOpenAi=conduzirComOpenAi(org,unidade,cfg,precos,agenda,rascunhoAtual,totalAnexos,historico,mensagemAtual,extracaoRecente);
             if (viaOpenAi!=null) return viaOpenAi;
         }
@@ -238,7 +213,7 @@ class RecepcaoIA {
                                            Map<String,Object> rascunhoAtual,int totalAnexos,
                                            List<Recepcao.MensagemItem> historico,String mensagemAtual,
                                            ExtracaoDocumento extracaoRecente) {
-        String modelo=cfg.openaiModeloChat().isBlank()?"gpt-4.1-mini":cfg.openaiModeloChat();
+        String modelo=IntelligenceGateway.RAPIDO;
         try {
             var catalogoResumo=precos.stream().filter(Recepcao.PrecoExame::ativo).limit(120)
                 .map(p->Map.of(
@@ -312,9 +287,8 @@ class RecepcaoIA {
                 "response_format",Map.of("type","json_object"),
                 "messages",msgs
             );
-            var res=chamarChatJson(body,Duration.ofSeconds(25));
+            var res=chamarChatJson(org,unidade,"CHAT",body);
             if (res==null) return null;
-            registrarConsumo(org,unidade,"recepcao_whatsapp_chat",modelo,res.tokensEntrada(),res.tokensSaida(),0);
             JsonNode out=res.dados();
             String resposta=out.path("resposta").asText("").trim();
             if (resposta.isEmpty()) return null;
@@ -332,17 +306,9 @@ class RecepcaoIA {
         }
     }
 
-    private RespostaJson chamarChatJson(Map<String,Object> payload,Duration timeout) throws Exception {
-        String bodyStr=json.writeValueAsString(payload);
-        var req=HttpRequest.newBuilder(URI.create(openaiBaseUrl+"/chat/completions"))
-            .timeout(timeout)
-            .header("Authorization","Bearer "+apiKey)
-            .header("Content-Type","application/json")
-            .POST(HttpRequest.BodyPublishers.ofString(bodyStr,StandardCharsets.UTF_8))
-            .build();
-        var resp=http.send(req,HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-        if (resp.statusCode()<200 || resp.statusCode()>=300) return null;
-        JsonNode root=json.readTree(resp.body());
+    private RespostaJson chamarChatJson(UUID org,UUID unidade,String op,Map<String,?> payload) throws Exception {
+        JsonNode root=gateway.recepcao(org,unidade,op,payload);
+        if(root==null)return null;
         String content=root.path("choices").path(0).path("message").path("content").asText("").trim();
         if (content.isEmpty()) return null;
         int inTok=root.path("usage").path("prompt_tokens").asInt(0);

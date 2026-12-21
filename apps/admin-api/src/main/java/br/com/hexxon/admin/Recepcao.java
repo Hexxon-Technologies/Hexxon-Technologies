@@ -506,7 +506,7 @@ class Recepcao {
             && m.lancadoEm()!=null && m.lancadoEm().toLocalDate().equals(hoje)).count();
         long aguardandoHum=conversas.stream().filter(cv->"AGUARDANDO_HUMANO".equals(cv.modo())).count();
         long naoLidas=conversas.stream().mapToLong(ConversaItem::naoLidas).sum();
-        var integracao=new IntegracaoStatus(ia.configurada(),whatsApp.tokenConfigurado(),
+        var integracao=new IntegracaoStatus(ia.configurada(c.organizacaoId()),whatsApp.tokenConfigurado(),
             whatsApp.appSecretConfigurado(),whatsApp.verifyTokenConfigurado(),"/webhooks/whatsapp");
         return new Painel(rotinas.unidades(c),u,hoje,dataAgenda,"administrador".equals(c.papel()),
             cfg,integracao,new Contadores(pendentes,aguardandoComp,emDig,lancadosHoje,aguardandoHum,naoLidas),

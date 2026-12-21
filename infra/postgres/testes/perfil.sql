@@ -56,3 +56,7 @@ GRANT SELECT, INSERT ON labs.assistencia_evento TO hx_cadastro;
 GRANT SELECT, INSERT, UPDATE ON labs.recepcao_config, labs.recepcao_preco_exame, labs.recepcao_conversa, labs.recepcao_marcacao TO hx_cadastro;
 GRANT SELECT, INSERT ON labs.recepcao_mensagem, labs.recepcao_anexo, labs.recepcao_anexo_rascunho, labs.recepcao_ia_consumo, labs.recepcao_evento TO hx_cadastro;
 GRANT USAGE, SELECT ON SEQUENCE labs.recepcao_mensagem_id_seq, labs.recepcao_ia_consumo_id_seq, labs.recepcao_evento_id_seq TO hx_cadastro;
+GRANT SELECT,INSERT,UPDATE ON admin.intelligence,admin.intelligence_uso,admin.intelligence_revisao,
+    labs.intelligence_contato,labs.intelligence_plano TO hx_cadastro;
+GRANT SELECT,INSERT ON labs.intelligence_evento TO hx_cadastro;
+GRANT SELECT ON labs.intelligence_frequencia TO hx_cadastro;

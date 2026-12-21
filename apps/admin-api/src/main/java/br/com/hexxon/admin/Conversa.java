@@ -16,13 +16,15 @@ import static br.com.hexxon.admin.Qualidade.exigir;
 @RestController
 @RequestMapping("/portal/api/contextos/{vinculo}/produtos/labs/assistente")
 class Conversa {
+    private final IntelligenceGateway gateway;
     private final PortalCliente portal;
     private final RotinasLabs rotinas;
     private final Assistencia eventos;
     private final InvestigacaoCQ investigacao;
     private final JdbcClient db;
 
-    Conversa(PortalCliente portal,RotinasLabs rotinas,Assistencia eventos,InvestigacaoCQ investigacao,JdbcClient db) {
+    Conversa(IntelligenceGateway gateway,PortalCliente portal,RotinasLabs rotinas,Assistencia eventos,InvestigacaoCQ investigacao,JdbcClient db) {
+        this.gateway=gateway;
         this.portal=portal;
         this.rotinas=rotinas;
         this.eventos=eventos;
@@ -165,6 +167,27 @@ class Conversa {
                     """).params(org,unidade,hoje.withDayOfMonth(1),hoje).query(Long.class).single());
                 guia.add("Em Temperatura, clique em Registrar medição, escolha o ponto, digite mínima e máxima ou use Ler fotos do visor. Confira antes de salvar. Em Equipamentos, consulte a agenda.");
             }
+            if(area.modulosLabs().contains("recepcao_resultados")){
+                fontes.add("Marcações pendentes na Recepção · "+db.sql("""
+                    SELECT count(*) FROM labs.recepcao_marcacao WHERE organizacao_id=? AND unidade_id=?
+                    AND status IN ('PENDENTE','AGUARDANDO_COMPLEMENTO','EM_DIGITACAO')
+                    """).params(org,unidade).query(Long.class).single());
+                fontes.add("Conversas aguardando atendimento humano · "+db.sql("""
+                    SELECT count(*) FROM labs.recepcao_conversa WHERE organizacao_id=? AND unidade_id=?
+                    AND modo='AGUARDANDO_HUMANO'
+                    """).params(org,unidade).query(Long.class).single());
+            }
+            if(area.modulosLabs().contains("estoque_reagentes")){
+                fontes.add("Lotes ativos com vencimento nos próximos 30 dias · "+db.sql("""
+                    SELECT count(*) FROM labs.registro WHERE organizacao_id=? AND unidade_id=?
+                    AND rotina='reagentes' AND NOT encerrado AND prazo BETWEEN ? AND ?
+                    """).params(org,unidade,hoje,hoje.plusDays(30)).query(Long.class).single());
+                if(pergunta.toLowerCase(Locale.ROOT).matches(".*(estoque|lote|frasco|reagente|venc|saldo|priori).*"))
+                    detalhes(org,unidade,"reagentes",fontes);
+            }
+            if(area.modulosLabs().contains("manutencao_temperaturas")&&
+                pergunta.toLowerCase(Locale.ROOT).matches(".*(agenda|equipamento|prazo|manuten|priori|patrim).*"))
+                detalhes(org,unidade,"equipamentos",fontes);
             guia.add("No Assistente, clique em Falar e diga Abrir seguido do nome de uma tela. Clique em Parar, confira o texto e confirme em Abrir tela.");
         }
         var prompt=new StringBuilder("""
@@ -195,6 +218,27 @@ class Conversa {
         return new ContextoChat(area,unidade,pedido,fontes,guia,prompt.toString());
     }
 
+    private void detalhes(UUID org,UUID unidade,String rotina,List<String> fontes){
+        var itens=db.sql("""
+            SELECT left(nome,100),left(codigo,50),prazo,saldo,em_uso,count(*) over() total FROM labs.registro
+            WHERE organizacao_id=? AND unidade_id=? AND rotina=? AND NOT encerrado ORDER BY prazo,id LIMIT 8
+            """).params(org,unidade,rotina).query((r,i)->rotina+" · "+r.getString(1)+" · "+r.getString(2)+
+                " · prazo "+r.getDate(3)+(rotina.equals("reagentes")?" · saldo "+r.getInt(4)+" · em uso "+r.getInt(5):"")+
+                " · item "+(i+1)+" de "+r.getInt(6)).list();
+        if(!itens.isEmpty()){
+            fontes.add("Primeiros "+itens.size()+" itens por prazo · "+rotina);
+            fontes.addAll(itens);
+        }
+    }
+
+    private String remoto(ContextoChat ctx){
+        boolean caso=ctx.pedido().caso()!=null;
+        String pergunta=ctx.pedido().pergunta().toLowerCase(Locale.ROOT);
+        boolean complexa=caso||pergunta.matches(".*(compar|tendên|investig|causa|planej|priori|anal[ií]|relat[oó]rio).*");
+        return gateway.gerar(ctx.area().contexto().organizacaoId(),ctx.unidade(),caso?"CAUSAS":"CHAT",
+            ctx.prompt().replaceAll("<\\|[^>]+>"," ").replace("/no_think",""),complexa);
+    }
+
     private String fallbackChat(ContextoChat ctx) {
         String texto=String.join("\n",ctx.guia());
         if (ctx.pedido().caso()!=null && ctx.fontes().size()==2) texto=ctx.fontes().getLast()+"\n"+texto;
@@ -218,9 +262,13 @@ class Conversa {
         try {
             if (pedido.caso()!=null && ctx.fontes().size()==1) throw new Falha(SERVICE_UNAVAILABLE,"Sem evidências.");
             if (pedido.caso()!=null) {
-                String escolha=MotoresIA.gerar(ctx.prompt(),ctx.fontes().size()-1);
+                String escolha=remoto(ctx);
+                if(escolha==null)escolha=MotoresIA.gerar(ctx.prompt(),ctx.fontes().size()-1);
                 texto=orientar(escolha,ctx.fontes(),ctx.guia());
-            } else texto=MotoresIA.gerar(ctx.prompt(),0);
+            } else {
+                texto=remoto(ctx);
+                if(texto==null)texto=MotoresIA.gerar(ctx.prompt(),0);
+            }
             gerada=true;
         } catch (Falha f) {
             if (f.status!=SERVICE_UNAVAILABLE && f.status!=TOO_MANY_REQUESTS) throw f;
@@ -240,12 +288,15 @@ class Conversa {
             try {
                 if (pedido.caso()!=null && ctx.fontes().size()==1) throw new Falha(SERVICE_UNAVAILABLE,"Sem evidências.");
                 if (pedido.caso()!=null) {
-                    String escolha=MotoresIA.gerar(ctx.prompt(),ctx.fontes().size()-1);
+                    String escolha=remoto(ctx);
+                    if(escolha==null)escolha=MotoresIA.gerar(ctx.prompt(),ctx.fontes().size()-1);
                     texto=orientar(escolha,ctx.fontes(),ctx.guia());
                     gerada=true;
                     MotoresIA.transmitirTexto(texto,canal::delta,canal::cancelado);
                 } else {
-                    texto=MotoresIA.gerarStream(ctx.prompt(),canal::delta,canal::cancelado);
+                    texto=remoto(ctx);
+                    if(texto==null)texto=MotoresIA.gerarStream(ctx.prompt(),canal::delta,canal::cancelado);
+                    else MotoresIA.transmitirTexto(texto,canal::delta,canal::cancelado);
                     gerada=true;
                 }
             } catch (Falha f) {

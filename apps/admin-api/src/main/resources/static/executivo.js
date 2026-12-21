@@ -266,7 +266,7 @@ const office=(()=>{
     const version=++sequence
     current=key
     showRail(false)
-    for(const name of ['customers','organization','team','account','density'])byId(name).hidden=true
+    for(const name of ['intel','customers','organization','team','account','density'])byId(name).hidden=true
     byId('passwordForm').reset()
     byId('accessError').textContent=''
     byId('officeError').textContent=''

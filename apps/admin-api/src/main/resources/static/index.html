@@ -14,6 +14,8 @@
   <script defer src="organizacao.js"></script>
   <script defer src="executivo.js"></script>
   <script defer src="acesso.js"></script>
+  <link rel="stylesheet" href="/intelligence.css">
+  <script defer src="/intelligence.js"></script>
 </head>
 <body class="hx-admin">
   <div class="demo"><div class="wrap split"><span>Ambiente de teste · Dados fictícios</span><span id="environment">Conectando…</span></div></div>
@@ -31,6 +33,7 @@
       <button data-office="onboarding" hidden><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h4v4H3z M3 15h4v4H3z M11 7h10 M11 17h10"/></svg><span>Implantações</span></button>
       <button data-office="domains" hidden><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a10 10 0 1 0 .01 0 M2 12h20 M12 2q-9 10 0 20 9-10 0-20"/></svg><span>Marcas e domínios</span></button>
       <button data-office="notifications" hidden><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17h16l-2-4V9a6 6 0 0 0-12 0v4z M10 20q2 3 4 0"/></svg><span>Notificações</span></button>
+      <button id="intelNav" hidden><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 3v18h18M7 16v-4m5 4V5m5 11V9"/></svg>Hexxon Intelligence</button>
       <button id="teamNav"><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4a3.5 3.5 0 1 0 .01 0 M2 20a7 6 0 0 1 14 0 M16 5a3 3 0 1 1 0 6 M17 14q5 1 5 6"/></svg>Equipe</button>
       <button data-office="settings" hidden><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h6m4 0h8 M3 17h11m4 0h3 M9 3h4v6H9z M14 14h4v6h-4z"/></svg><span>Configurações</span></button>
       <button id="accountNav"><svg width="19" height="19" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a4 4 0 1 0 .01 0 M4 21a8 7 0 0 1 16 0"/></svg>Minha conta</button>
@@ -99,6 +102,13 @@
     <div id="officeError" role="alert"></div>
     <div id="officeBody"></div>
   </main>
+  <main id="intel" class="wrap" hidden>
+    <header class="hx-row"><div><h1>Hexxon Intelligence</h1><p>Gestão do consumo · Mês atual</p></div>
+      <label class="hx-field">Instituição<select id="intelOrg"></select></label>
+    </header>
+    <div role="status" id="intelStatus"></div><div id="intelBody"></div>
+  </main>
+  <dialog id="intelDialog" class="hx-dialog" aria-labelledby="intelTitle"></dialog>
   <main id="team" class="wrap" hidden>
     <div class="split headline">
       <div><h1>Equipe</h1><p>Acesso ao painel interno da Hexxon.</p></div>
@@ -247,6 +257,15 @@
         <p>Escolha o sistema, um projeto avulso ou os dois.</p>
         <label class="check"><input type="checkbox" name="labs"> Incluir Hexxon Labs</label>
         <fieldset id="system" hidden disabled>
+          <div id="intelNew" hidden>
+            <label class="check"><input type="checkbox" id="intelEnable"> Hexxon Intelligence</label>
+            <fieldset id="intelSetup" hidden disabled>
+              <p>Incluída na manutenção. A equipe poderá consultar a OpenAI após a ativação do Labs. O canal de Recepção começa desligado.</p>
+              <label>Chave do projeto OpenAI da Hexxon<input id="intelKey" type="password" required autocomplete="off" maxlength="500"></label>
+              <label>Limite interno mensal em US$<input id="intelLimit" type="number" required step="0.01" min="0.01" max="1000000"></label>
+              <label>Sua senha de administrador<input id="intelPass" type="password" required autocomplete="off"></label>
+            </fieldset>
+          </div>
           <label>Plano<select name="plano"><option value="mensalidade">Mensalidade</option><option value="parceria">Parceria gratuita</option><option value="teste">Teste gratuito</option></select></label>
           <label id="subscription">Mensalidade do Labs (R$)<input type="number" name="mensalidade" step="0.01" min="0.01" max="1000000" required inputmode="decimal"></label>
         </fieldset>

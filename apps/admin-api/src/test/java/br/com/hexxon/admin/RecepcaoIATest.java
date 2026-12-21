@@ -88,8 +88,17 @@ class RecepcaoIATest {
         srv.start();
         try {
             String base="http://127.0.0.1:"+srv.getAddress().getPort();
-            var ia=new RecepcaoIA(JSON,null,"sk-teste-mock",base+"/v1",base+"/ws");
-            assertTrue(ia.configurada());
+            var gateway=org.mockito.Mockito.mock(IntelligenceGateway.class,call->{
+                String method=call.getMethod().getName();
+                if("habilitada".equals(method))return true;
+                boolean audio="audio".equals(method);
+                byte[] payload=audio?(byte[])call.getArgument(3):JSON.writeValueAsBytes((Object)call.getArgument(3));
+                var req=java.net.http.HttpRequest.newBuilder(java.net.URI.create(base+"/v1/"+(audio?"audio/transcriptions":"chat/completions")))
+                    .POST(java.net.http.HttpRequest.BodyPublishers.ofByteArray(payload)).build();
+                return JSON.readTree(java.net.http.HttpClient.newHttpClient().send(req,java.net.http.HttpResponse.BodyHandlers.ofString()).body());
+            });
+            var ia=new RecepcaoIA(JSON,null,gateway,base+"/ws");
+            assertTrue(ia.configurada(null));
 
             var cep=ia.consultarCep("96015-000");
             assertNotNull(cep);

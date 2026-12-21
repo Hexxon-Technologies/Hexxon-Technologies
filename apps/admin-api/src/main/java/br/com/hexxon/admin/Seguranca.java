@@ -167,7 +167,7 @@ class Seguranca {
                 "default-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")))
             .authorizeHttpRequests(a -> a
                 .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
-                .requestMatchers(HttpMethod.GET,"/pronto","/","/index.html","/painel.css","/hexxon.css","/hx-page.js","/executivo.js","/painel.js","/acesso.js",
+                .requestMatchers(HttpMethod.GET,"/pronto","/","/index.html","/intelligence.js","/intelligence.css","/painel.css","/hexxon.css","/hx-page.js","/executivo.js","/painel.js","/acesso.js",
                                  "/centrais.js","/centrais.css","/organizacao.js","/inter-tight.ttf","/api/sessao").permitAll()
                 .requestMatchers(HttpMethod.POST,"/api/iniciar").permitAll()
                 .requestMatchers(HttpMethod.POST,"/api/senha").authenticated()
@@ -176,7 +176,7 @@ class Seguranca {
                 .requestMatchers(HttpMethod.POST,"/api/executivo/leituras").hasAnyAuthority("ADMIN","COMERCIAL","CONSULTA")
                 .requestMatchers(HttpMethod.POST,"/api/empresas","/api/empresas/**").hasAnyAuthority("ADMIN","COMERCIAL")
                 .requestMatchers(HttpMethod.PUT,"/api/empresas/**").hasAnyAuthority("ADMIN","COMERCIAL")
-                .requestMatchers("/api/usuarios","/api/usuarios/**","/api/historico","/api/empresas/*/auditoria").hasAuthority("ADMIN")
+                .requestMatchers("/api/intelligence","/api/intelligence/**","/api/usuarios","/api/usuarios/**","/api/historico","/api/empresas/*/auditoria").hasAuthority("ADMIN")
                 .anyRequest().denyAll())
             .formLogin(f -> f.loginPage("/").loginProcessingUrl("/api/login")
                 .successHandler((req,res,auth) -> {

@@ -136,7 +136,7 @@ const conversa=(()=>{
     const vigente=()=>ativa===sessao && dialog.open
     const path=labsPath()+'assistente/'
     const cab=el(dialog,'div','','hx-row')
-    el(cab,'h2','Assistente').id='chatTitle'
+    el(cab,'h2','Hexxon Intelligence').id='chatTitle'
     botao(cab,'Fechar',reset)
     const topo=el(dialog,'div','','chat-topo')
     const corpo=el(dialog,'div','','chat-corpo')
@@ -161,7 +161,7 @@ const conversa=(()=>{
     el(inicio,'span',caso?'Medição selecionada':'Hexxon Labs','hx-tag')
     el(inicio,'h3',caso?'O que investigar nesta medição?':'Como posso ajudar?')
     el(inicio,'p',caso?'Consulte os registros desta ocorrência. As hipóteses precisam de validação.':
-      'Consulte os indicadores da unidade ou diga “Abrir” e o nome de uma tela.')
+      'Consulte os indicadores, peça uma prévia em PDF ou prepare uma alteração para confirmar.')
     const log=el(corpo,'div','','chat-log')
     log.setAttribute('role','log')
     el(entrada,'small','Revise as respostas. Não informe dados de pacientes. A conversa é apagada ao fechar.')
@@ -211,7 +211,7 @@ const conversa=(()=>{
       if(e.key==='Enter' && !e.shiftKey && !e.isComposing){e.preventDefault();entrada.requestSubmit()}
     }
     for(const q of caso?['Que evidências temos?','Que perguntas devo fazer à equipe?']:
-      ['Resuma os indicadores da unidade.','Como usar os comandos de voz?']) {
+      ['Resuma os indicadores da unidade.','Como usar os comandos de voz?','Prepare um relatório PDF.','Quero reagendar uma manutenção.','Quero registrar entrada de frascos.']) {
       botao(inicio,q,()=>{campo.value=q;editar();campo.focus()})
     }
     entrada.onsubmit=async e=>{
@@ -264,6 +264,7 @@ const conversa=(()=>{
         const fonte=el(bloco,'details','','hx-review')
         el(fonte,'summary','Conferir dados usados')
         for(const linha of (r.fontes||fontesMeta)) el(fonte,'p',linha)
+        if(!caso) intelligenceActions(bloco,pergunta,unidade.value).catch(e=>{if(vigente())el(bloco,"p",e.message)})
         historico=[...historico,{pergunta,resposta:r.texto.slice(0,600)}].slice(-2)
         bloco.scrollIntoView({block:'nearest'})
       } catch(err) {

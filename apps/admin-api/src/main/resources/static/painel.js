@@ -198,6 +198,8 @@ function syncFields() {
   byId('domain').textContent = fields.endereco.value ? `${fields.endereco.value}.example` : 'Apenas letras minúsculas sem acentos, números e hífens.'
   byId('swatch').textContent = fields.cor.value.toUpperCase()
   section('system',fields.labs.checked)
+  section('intelSetup',fields.labs.checked && byId('intelEnable').checked && !byId('intelNew').hidden)
+  if(byId('intelSetup').hidden) byId('intelKey').value=byId('intelPass').value=''
   section('project',Boolean(fields.projeto.value))
   byId('subscription').hidden = fields.mensalidade.disabled = fields.plano.value!=='mensalidade'
   byId('site-note').hidden = fields.projeto.value!=='site'
@@ -227,7 +229,10 @@ function go(next) {
   byId('review').hidden = step!==3
   byId('back').textContent = step===1 ? 'Cancelar' : 'Voltar'
   byId('submit').textContent = ['Continuar','Revisar cadastro','Cadastrar cliente'][step-1]
-  if (step===3) summary(byId('review'),payload(),true)
+  if (step===3) {
+    summary(byId('review'),payload(),true)
+    if (!byId('intelSetup').hidden) text(byId('review'),'p','Hexxon Intelligence · Equipe · Limite mensal de US$ '+byId('intelLimit').value)
+  }
   dialog.scrollTop = 0
   const target = [fields.nome,fields.labs,byId('submit')][step-1]
   target.focus({preventScroll:true})
@@ -289,7 +294,9 @@ form.onsubmit = async event => {
     byId('search').value=''
     clientList.search('')
     await load()
+    const aviso=await intelligence.configureNew(result.id)
     details(result,true)
+    if(aviso)text(byId('details'),'p',aviso,'hx-notice')
   } catch {
     fail('Não foi possível confirmar o cadastro. Tente novamente com os mesmos dados.')
   } finally {

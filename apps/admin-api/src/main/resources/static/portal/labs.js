@@ -138,6 +138,7 @@ function renderDashboard({temperatura:t,cobas,falhaTemperatura,entrada,rotinas})
     if (badge) { badge.hidden=total===0; badge.textContent=total>99?'99+':String(total) }
   }
   if (available.length || hasRecepcao) {
+    if(hasRecepcao && entrada.contexto.papel==='administrador') intelligenceLabs(labPanel('workQueue','Hexxon Intelligence'))
     const quick=labPanel('activity','Rotinas · '+rotinas.unidade)
     const alertas=[]
     for (const [name] of available) {

@@ -88,7 +88,7 @@ async function openPage(page) {
   office.leave()
   byId('accessError').textContent=''
   byId('organization').hidden=true
-  for (const [name,nav] of [['customers','clientsNav'],['team','teamNav'],['account','accountNav']]) {
+  for (const [name,nav] of [['customers','clientsNav'],['intel','intelNav'],['team','teamNav'],['account','accountNav']]) {
     byId(name).hidden = page!==name
     if(page===name){
       byId(nav).setAttribute('aria-current','page')
@@ -104,6 +104,7 @@ async function openPage(page) {
   window.scrollTo(0,0)
   if (page==='customers') await load()
   if (page==='team') await loadTeam()
+  if (page==='intel') await intelligence.load()
 }
 
 async function initialize() {
@@ -133,6 +134,7 @@ async function initialize() {
   byId('userRole').textContent=roles[user.perfil][0]
   byId('who').textContent=[user.nome,user.email,roles[user.perfil][0]].join(' · ')
   byId('new').hidden=!['ADMIN','COMERCIAL'].includes(user.perfil)
+  byId('intelNav').hidden=byId('intelNew').hidden=user.perfil!=='ADMIN'
   byId('teamNav').hidden=user.perfil!=='ADMIN'
   const temporary=user.perfil==='TROCA'
   byId('clientsNav').hidden=temporary

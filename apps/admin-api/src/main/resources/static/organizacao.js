@@ -98,7 +98,7 @@ async function openOrganization(id, tab = 'cadastro') {
   byId('office').hidden=true
   byId('orgBack').textContent='← '+(office.origin()||'Clientes')
   byId('accessError').textContent = ''
-  for (const name of ['customers', 'team', 'account']) byId(name).hidden = true
+  for (const name of ['intel','customers', 'team', 'account']) byId(name).hidden = true
   byId('pageTitle').textContent=(office.origin()||'Clientes')+' / Organização'
   byId('organization').hidden = false
   byId('orgBack').focus({preventScroll:true})
