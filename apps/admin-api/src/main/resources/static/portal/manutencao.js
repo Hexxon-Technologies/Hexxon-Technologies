@@ -200,18 +200,41 @@ const manutencao=(()=>{
     }
   }
 
-  function formulario(host,key,item,hoje) {
+  function formulario(host,key,item,hoje,maquinas=[]) {
     if (key==='cancelar') {
       appendText(host,'p','A ficha sairá da agenda e dos alertas. O histórico será mantido e a administração poderá restaurá-la.')
     } else {
       if (key==='criar' || key==='editar') {
-        field(host,'nome','Equipamento','text',item?.nome,true)
+        const nomeInput=field(host,'nome','Equipamento','text',item?.nome,true)
+        if (maquinas.length) {
+          const listId='maintenanceInterfaceList'
+          let dl=document.getElementById(listId)
+          if (!dl) { dl=document.createElement('datalist'); dl.id=listId; host.append(dl) }
+          else { dl.replaceChildren(); host.append(dl) }
+          for (const m of maquinas) {
+            const opt=document.createElement('option')
+            opt.value=m.nome
+            if (m.modelo || m.localizacao) opt.label=[m.modelo,m.localizacao].filter(Boolean).join(' · ')
+            dl.append(opt)
+          }
+          nomeInput.setAttribute('list',listId)
+          nomeInput.placeholder='Selecione uma máquina do interfaceamento ou digite'
+        }
         const ficha=dupla(host)
         field(ficha,'codigo','Patrimônio','text',item?.codigo,true,60)
-        field(ficha,'localizacao','Localização','text',item?.localizacao,false,128)
-        field(ficha,'fabricante','Fabricante','text',item?.fabricante,false,128)
-        field(ficha,'modelo','Modelo','text',item?.modelo)
+        const locInput=field(ficha,'localizacao','Localização','text',item?.localizacao,false,128)
+        const fabInput=field(ficha,'fabricante','Fabricante','text',item?.fabricante,false,128)
+        const modInput=field(ficha,'modelo','Modelo','text',item?.modelo)
         field(host,'serie','Número de série','text',item?.serie)
+        if (maquinas.length) {
+          nomeInput.addEventListener('change',()=>{
+            const match=maquinas.find(m=>m.nome.toLowerCase()===nomeInput.value.trim().toLowerCase())
+            if (!match) return
+            if (!locInput.value && match.localizacao) locInput.value=match.localizacao
+            if (!modInput.value && match.modelo) modInput.value=match.modelo
+            if (!fabInput.value && match.modelo==='COBAS MIRA') fabInput.value='Roche'
+          })
+        }
       }
       const info=dupla(host)
       field(info,'tipo','Tipo de manutenção','select',tipos.includes(item?.tipo)?item.tipo:tipos[0],true)
@@ -257,7 +280,7 @@ const manutencao=(()=>{
     submit.classList.toggle('primary',key!=='cancelar')
     submit.textContent=['criar','editar'].includes(key)?'Salvar':titulos[key]
     if (key==='ficha') detalhes(state,item,fields)
-    else if (key!=='historico') formulario(fields,key,item,state.hoje)
+    else if (key!=='historico') formulario(fields,key,item,state.hoje,state.maquinasInterfaceamento||[])
     if (!nativeDialog.open) nativeDialog.showModal()
     nativeDialog.scrollTop=0
     if (key==='historico') return historico(state,item,fields,task)

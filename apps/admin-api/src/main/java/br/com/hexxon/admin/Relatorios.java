@@ -212,6 +212,10 @@ class Relatorios {
                 SELECT DISTINCT btrim(nome) FROM labs.temperatura_ponto
                 WHERE organizacao_id=? AND unidade_id=? AND ativo AND btrim(coalesce(nome,''))<>''
                 """).params(c.organizacaoId(),u).query(String.class).list());
+            nomes.addAll(db.sql("""
+                SELECT DISTINCT btrim(nome) FROM labs.interfaceamento_maquina
+                WHERE organizacao_id=? AND unidade_id=? AND ativo AND btrim(coalesce(nome,''))<>''
+                """).params(c.organizacaoId(),u).query(String.class).list());
         }
         return Map.of("equipamentos",List.copyOf(nomes));
     }

@@ -1,0 +1,140 @@
+/* Interfaceamento de equipamentos (COBAS MIRA) */
+#intWork .int-head-meta {
+  display:flex;flex-wrap:wrap;align-items:center;gap:var(--hx-sm);margin-top:4px;
+}
+#intWork .int-status-dot {
+  display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;
+  padding:3px 10px;border-radius:999px;border:1px solid var(--hx-line);
+}
+#intWork .int-status-dot[data-online="true"] {
+  background:#ecfdf3;border-color:#a6f4c5;color:#067647;
+}
+#intWork .int-status-dot[data-online="false"] {
+  background:var(--hx-soft);color:var(--hx-muted);
+}
+#intWork .int-status-dot::before {
+  content:"";width:8px;height:8px;border-radius:50%;background:currentColor;
+}
+#intWork .int-machine-row {
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(170px,.55fr) auto auto;
+  align-items:center;gap:var(--hx-md);padding-block:var(--hx-md);
+  border-top:1px solid var(--hx-line);cursor:pointer;
+}
+#intWork .int-machine-row:hover {
+  background:var(--hx-soft);
+}
+#intWork .int-machine-row .lab-link {
+  text-align:left;justify-content:start;padding:0;font-size:16px;font-weight:630;
+}
+#intWork .int-machine-counts {
+  display:flex;gap:var(--hx-md);
+}
+#intWork .int-machine-counts div {
+  display:grid;gap:2px;text-align:right;
+}
+#intWork .int-machine-counts strong {
+  font-size:17px;line-height:1.1;
+}
+#intWork .int-tabs {
+  display:flex;flex-wrap:wrap;gap:6px;margin-bottom:var(--hx-md);
+  border-bottom:1px solid var(--hx-line);padding-bottom:8px;
+}
+#intWork .int-tabs button {
+  padding:7px 14px;border-radius:8px;border:1px solid transparent;background:transparent;
+  font-weight:550;cursor:pointer;color:var(--hx-ink);
+}
+#intWork .int-tabs button[aria-pressed="true"] {
+  background:var(--hx-accent);color:#fff;border-color:var(--hx-accent);
+}
+#intWork .int-banner {
+  padding:14px 16px;border-radius:10px;border:1px solid #a6f4c5;background:#ecfdf3;
+  margin-bottom:var(--hx-md);display:grid;gap:10px;
+}
+#intWork .int-banner strong {color:#067647;}
+#intWork .int-section-head {
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;
+  gap:8px;margin-bottom:10px;
+}
+#intWork .int-cq-item,
+#intWork .int-pac-card {
+  border:1px solid var(--hx-line);border-radius:10px;padding:12px 14px;
+  margin-top:10px;background:var(--paper, #fff);
+}
+#intWork .int-cq-row {
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,320px);
+  gap:12px;align-items:start;
+}
+#intWork .int-dup-box {
+  margin-top:8px;padding:10px 12px;border-radius:8px;
+  background:#fffbeb;border:1px solid #f59e0b;
+}
+#intWork .int-dup-box.missing {
+  border-color:#dc2626;background:#fef2f2;
+}
+#intWork .int-dup-title {
+  font-size:12.5px;font-weight:650;color:#92400e;margin-bottom:6px;display:block;
+}
+#intWork .int-dup-options {
+  display:flex;flex-wrap:wrap;gap:8px;
+}
+#intWork .int-dup-opt {
+  display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:7px;
+  border:1px solid var(--hx-line);background:#fff;cursor:pointer;font-size:13.5px;
+}
+#intWork .int-dup-opt:has(input:checked) {
+  border-color:var(--hx-accent);background:#eff6ff;font-weight:600;
+}
+#intWork .int-single-pill {
+  display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:7px;
+  background:var(--hx-soft);border:1px solid var(--hx-line);font-size:13.5px;
+}
+#intWork .int-pac-exams {
+  display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;
+}
+#intWork .int-pac-dup-list {
+  display:grid;gap:8px;margin-top:8px;
+}
+#intWork .int-confirm-bar {
+  position:sticky;bottom:0;z-index:5;margin-top:16px;padding:12px 16px;
+  border-radius:10px;border:1px solid var(--hx-line);background:var(--paper, #fff);
+  box-shadow:0 4px 18px rgba(0,0,0,.08);
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;
+}
+#intWork .int-txt-pre {
+  margin:0;padding:14px;border-radius:8px;background:#0f172a;color:#e2e8f0;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;
+  line-height:1.5;overflow:auto;max-height:520px;white-space:pre;
+}
+#intWork .int-table {
+  width:100%;border-collapse:collapse;font-size:14px;
+}
+#intWork .int-table th,
+#intWork .int-table td {
+  text-align:left;padding:10px 8px;border-bottom:1px solid var(--hx-line);
+}
+#intWork .int-table th {
+  font-size:12.5px;text-transform:uppercase;letter-spacing:.03em;color:var(--hx-muted);
+}
+#intWork .int-config-grid {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;
+}
+#intWork .int-config-grid3 {
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;
+}
+#intWork .int-token-box {
+  padding:12px 14px;border-radius:8px;background:#eff6ff;border:1px solid #93c5fd;
+  display:grid;gap:8px;margin-bottom:12px;
+}
+#intWork .int-token-box code {
+  word-break:break-all;font-size:13px;background:#fff;padding:6px 8px;border-radius:6px;
+  border:1px solid var(--hx-line);
+}
+#intWork .int-manual-area {
+  width:100%;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;
+}
+@media (max-width:900px) {
+  #intWork .int-machine-row {grid-template-columns:minmax(0,1fr) auto;}
+  #intWork .int-cq-row,
+  #intWork .int-config-grid,
+  #intWork .int-config-grid3 {grid-template-columns:1fr;}
+}

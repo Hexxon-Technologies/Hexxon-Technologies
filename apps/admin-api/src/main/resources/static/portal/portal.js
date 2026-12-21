@@ -268,8 +268,8 @@ async function navigate(page,view='inicio',options) {
     const links = entry.integracoes
     showList('modules', entry.modulos)
     if ((['auditoria','pendencias'].includes(view) && entry.contexto.papel!=='administrador')
-        || (view==='interfaceamento' && !canOpenInterfaces(entry))
         || (view==='pendencias' && !entry.modulos.includes('controle_qualidade'))
+        || (view==='interfaceamento' && !entry.modulos.includes('manutencao_temperaturas'))
         || (nativeViews[view] && !entry.modulos.includes(nativeViews[view].module)) || (view==='temperatura' && !entry.temperaturas) || (view==='relatorios' && !entry.temperaturas && !Object.values(nativeViews).some(s=>entry.modulos.includes(s.module))) || (view==='cobas' && !links.cobas)) {
       routeTo(productRoutes.inicio,true)
       return navigate('product')

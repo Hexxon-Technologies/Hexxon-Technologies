@@ -147,13 +147,13 @@ class Seguranca {
     @Order(0)
     SecurityFilterChain webhookWhatsapp(HttpSecurity http,JdbcClient db,
                                         @Value("${hexxon.host:127.0.0.1}") String host) throws Exception {
-        http.securityMatcher("/webhooks/whatsapp")
+        http.securityMatcher("/webhooks/whatsapp", "/api/coletor/**")
             .csrf(c -> c.disable())
             .requestCache(c -> c.disable())
             .addFilterBefore(new Sessao(db, host),UsernamePasswordAuthenticationFilter.class)
             .authorizeHttpRequests(a -> a
                 .requestMatchers(HttpMethod.GET,"/webhooks/whatsapp").permitAll()
-                .requestMatchers(HttpMethod.POST,"/webhooks/whatsapp").permitAll()
+                .requestMatchers(HttpMethod.POST,"/webhooks/whatsapp","/api/coletor/**").permitAll()
                 .anyRequest().denyAll());
         return http.build();
     }

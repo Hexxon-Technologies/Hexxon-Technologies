@@ -434,6 +434,14 @@ class Qualidade {
         return incluirLinha(vinculo,r,linha,null,null);
     }
 
+    UUID incorporarComGrupo(UUID org,UUID unidade,UUID vinculo,Referencia r,Entrada linha,UUID grupo) {
+        if (r.exameId()!=null) CatalogoCQ.exigirAtivo(catalogo.bloquear(org,unidade,r.exameId()));
+        conferirLinha(r,linha);
+        var id=UUID.randomUUID();
+        gravar(vinculo,r,id,null,linha,"",null,null,new ContextoRodada(grupo,null,null,null,null,null));
+        return id;
+    }
+
     private UUID incluirLinha(UUID vinculo,Referencia r,Entrada l,UUID importacao,UUID reagente) {
         conferirLinha(r,l);
         var id=UUID.randomUUID();

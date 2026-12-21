@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.*;
 
 @Controller
 class EntradaPortal {
-    @GetMapping({"/portal","/portal/","/labs","/labs/","/labs/temperatura","/labs/cobas","/labs/acessos","/labs/qualidade","/labs/reagentes","/labs/equipamentos","/labs/relatorios","/labs/auditoria","/labs/pendencias-cq","/labs/recepcao"})
+    @GetMapping({"/portal","/portal/","/labs","/labs/","/labs/temperatura","/labs/cobas","/labs/acessos","/labs/qualidade","/labs/reagentes","/labs/equipamentos","/labs/equipamentos/interfaceamento","/labs/equipamentos/manutencao","/labs/relatorios","/labs/auditoria","/labs/pendencias-cq","/labs/recepcao"})
     String portal() { return "forward:/portal/index.html"; }
 }
 

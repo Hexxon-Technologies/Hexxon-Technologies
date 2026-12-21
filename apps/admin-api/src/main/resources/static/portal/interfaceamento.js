@@ -1,530 +1,906 @@
 'use strict'
 
-// Painel real de Interfaceamento (Estações COM5 / TXT Print Cobas + Fila persistida em PostgreSQL).
-function interfaceamentoReal(host, vinculoId) {
-  host.replaceChildren()
-  host.className = 'mi-real'
-
-  const basePath = `contextos/${vinculoId}/produtos/labs/interfaceamento`
+const interfaceamento = (() => {
+  const el = id => document.getElementById(id)
   let state = null
-  let selectedUnit = ''
-  let selectedStation = ''
-  let selectedDate = ''
-  let filtro = 'Todas'
-  let busca = ''
-  let selectedFichaId = ''
-  let lastTokenBox = null
-  let busy = false
+  let pollTimer = null
+  let activeTab = 'rotina'
+  let reqSeq = 0
 
-  const el = (parent, tag, text = '', cls = '') => {
-    const n = document.createElement(tag)
-    if (cls) n.className = cls
-    n.textContent = text
-    parent.append(n)
-    return n
+  const basePath = () => labsPath() + 'interfaceamento'
+
+  function stopPoll() {
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
   }
-  const btn = (parent, label, fn, cls = '') => {
-    const b = el(parent, 'button', label, cls)
+
+  function reset() {
+    stopPoll()
+    reqSeq++
+    state = null
+    activeTab = 'rotina'
+    const work = el('intWork')
+    if (work) work.hidden = true
+    const dlg = el('intDialog')
+    if (dlg?.open) dlg.close()
+  }
+
+  function fmtDateTime(iso) {
+    if (!iso) return 'Nunca'
+    return new Date(iso).toLocaleString('pt-BR')
+  }
+
+  function fmtTime(iso) {
+    if (!iso) return ''
+    return new Date(iso).toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit', second:'2-digit'})
+  }
+
+  function btn(parent, label, onClick, cls = '') {
+    const b = appendText(parent, 'button', label)
     b.type = 'button'
-    b.onclick = fn
+    b.className = 'hx-btn ' + cls
+    b.onclick = onClick
     return b
   }
-  const disclosure = (parent, title) => {
-    const d = el(parent, 'details')
-    el(d, 'summary', title)
-    return d
+
+  function setCrumb(machineName) {
+    if (machineName) {
+      byId('crumb').textContent = 'Equipamentos / Interfaceamento / ' + machineName
+      byId('viewTitle').textContent = machineName
+      document.title = machineName + ' · Interfaceamento · Hexxon Labs'
+    } else {
+      byId('crumb').textContent = 'Equipamentos / Interfaceamento'
+      byId('viewTitle').textContent = 'Interfaceamento'
+      document.title = 'Interfaceamento · Hexxon Labs'
+    }
   }
 
-  const STATUS_LABEL = {
-    pendente: 'A conferir',
-    incompleta: 'Incompleta',
-    ambigua: 'Ambígua',
-    repeticao: 'Repetição',
-    conferida: 'Conferida',
-    lancada: 'Lançada',
-    divergente: 'Divergente'
-  }
-  const ESTACAO_ESTADO = {
-    listening: 'COM5 conectada',
-    txt_watch: 'Monitorando TXT',
-    connecting: 'Conectando COM5…',
-    retrying: 'Reconectando…',
-    paused: 'Pausada',
-    error: 'Erro na estação',
-    revogada: 'Revogada',
-    sem_sinal: 'Sem sinal'
-  }
-  const MODO_LABEL = { ensaio: 'Ensaio', somente_leitura: 'Somente leitura', operacao: 'Operação' }
-
-  const notice = el(host, 'p', '', 'mi-error')
-  notice.setAttribute('role', 'alert')
-  const tokenSlot = el(host, 'div')
-  const toolbar = el(host, 'div', '', 'mi-real-bar')
-  const stationsBox = el(host, 'div', '', 'mi-stations')
-  const stationActions = el(host, 'div', '', 'mi-real-actions')
-  const queueHost = el(host, 'div')
-
-  function showError(err) {
-    notice.textContent = typeof err === 'string' ? err : (err?.message || 'Não foi possível concluir.')
-  }
-  function clearError() {
-    notice.textContent = ''
+  async function open(options) {
+    stopPoll()
+    const seq = ++reqSeq
+    el('intWork').hidden = false
+    el('intListView').hidden = false
+    el('intMachineView').hidden = true
+    el('intNotice').textContent = 'Carregando máquinas…'
+    setCrumb(null)
+    state = {
+      unidade: options?.unidade || null,
+      unidades: [],
+      modelos: [],
+      maquinas: [],
+      maquinaId: options?.maquinaId || null,
+      detalhe: null,
+      escolhas: {},
+      mapeamentoCq: {},
+      ultimoLote: null,
+      tokenRecente: null
+    }
+    await loadList(seq)
+    if (state?.maquinaId && seq === reqSeq) {
+      await openMachine(state.maquinaId)
+    }
   }
 
-  function renderTokenBanner() {
-    tokenSlot.replaceChildren()
-    if (!lastTokenBox) return
-    const card = el(tokenSlot, 'div', '', 'mi-token-box')
-    el(card, 'strong', `Token único da estação "${lastTokenBox.nome}" (exibido uma única vez)`)
-    el(card, 'p', 'Copie este token e cole no agente local da estação Windows (COM5 / Print Cobas). Ele não pode ser recuperado depois; se perder, gere um novo com "Rotacionar token".')
-    const pre = el(card, 'pre', lastTokenBox.token)
-    pre.tabIndex = 0
-    const cmd = `Iniciar-Estacao.bat --url ${location.origin} --token ${lastTokenBox.token} --transporte ${lastTokenBox.transporte} --porta-serial ${lastTokenBox.portaSerial}`
-    el(card, 'small', 'Comando rápido na estação Windows:')
-    el(card, 'pre', cmd)
-    const actions = el(card, 'div', '', 'mi-tabs')
-    btn(actions, 'Copiar token', async () => {
-      try { await navigator.clipboard.writeText(lastTokenBox.token) } catch {}
-    }, 'primary')
-    btn(actions, 'Fechar aviso do token', () => { lastTokenBox = null; renderTokenBanner() })
-  }
-
-  async function load() {
-    clearError()
-    const qs = new URLSearchParams()
-    if (selectedUnit) qs.set('unidade', selectedUnit)
-    if (selectedStation) qs.set('estacao', selectedStation)
-    if (selectedDate) qs.set('data', selectedDate)
+  async function loadList(seq = ++reqSeq) {
+    const cur = state
+    if (!cur) return
+    el('intNotice').textContent = 'Carregando…'
     try {
-      state = await api(`${basePath}/resumo${qs.toString() ? '?' + qs.toString() : ''}`)
-      selectedUnit = state.unidade || ''
-      selectedStation = state.estacaoSelecionada || ''
-      selectedDate = state.sessaoDia || ''
-      render()
+      const qs = cur.unidade ? '?unidade=' + encodeURIComponent(cur.unidade) : ''
+      const data = await api(basePath() + qs)
+      if (seq !== reqSeq || state !== cur) return
+      cur.unidades = data.unidades || []
+      cur.unidade = data.unidade
+      cur.hoje = data.hoje
+      cur.modelos = data.modelos || []
+      cur.maquinas = data.maquinas || []
+      const sel = el('intUnit')
+      sel.replaceChildren(...cur.unidades.map(u => new Option(u.nome, u.id)))
+      sel.value = cur.unidade
+      sel.parentElement.hidden = cur.unidades.length <= 1
+      el('intNotice').textContent = ''
+      renderList()
     } catch (err) {
-      showError(err)
+      if (seq === reqSeq) el('intNotice').textContent = err.message
     }
   }
 
-  function openNewStationForm() {
-    const existing = host.querySelector('.mi-new-station')
-    if (existing) { existing.remove(); return }
-    const box = el(host, 'form', '', 'mi-detail mi-new-station')
-    host.insertBefore(box, stationsBox)
-    el(box, 'h3', 'Cadastrar estação de interfaceamento (COBAS MIRA)')
-    const grid = el(box, 'div', '', 'mi-form-grid')
-    const field = (label, tag, attrs = {}) => {
-      const l = el(grid, 'label', label)
-      const i = el(l, tag)
-      Object.assign(i, attrs)
-      return i
+  function renderList() {
+    const cur = state
+    if (!cur) return
+    const list = el('intMachineList')
+    list.replaceChildren()
+    if (!cur.maquinas.length) {
+      appendText(list, 'p', 'Nenhuma máquina cadastrada para interfaceamento nesta unidade. Clique em "+ Adicionar Máquina" para começar.')
+      return
     }
-    const nome = field('Nome da estação', 'input', { required: true, placeholder: 'Ex.: COBAS MIRA · Bancada Bioquímica', value: 'COBAS MIRA · Bancada' })
-    const patrimonio = field('Patrimônio (opcional)', 'input', { placeholder: 'Ex.: BIO-MIRA-01' })
-    const modo = field('Modo', 'select')
-    for (const [k, v] of Object.entries(MODO_LABEL)) modo.add(new Option(v, k))
-    const transporte = field('Transporte na estação', 'select')
-    transporte.add(new Option('COM5 direta (Bluetooth/Serial)', 'com5'))
-    transporte.add(new Option('Monitorar TXT do Print Cobas', 'txt_fechado'))
-    const porta = field('Porta serial', 'input', { value: 'COM5', placeholder: 'COM5 ou /dev/cu.PRINTCOBAS' })
-    const txtPath = field('Arquivo TXT do Print Cobas', 'input', { value: 'C:\\PrintCobas.Txt' })
-    const actions = el(box, 'div', '', 'mi-tabs')
-    const submit = el(actions, 'button', 'Cadastrar e gerar token', 'primary')
-    submit.type = 'submit'
-    btn(actions, 'Cancelar', () => box.remove())
+    for (const m of cur.maquinas) {
+      const row = appendText(list, 'article', '')
+      row.className = 'int-machine-row'
+      row.onclick = () => openMachine(m.id)
 
-    box.onsubmit = async ev => {
-      ev.preventDefault()
-      if (busy) return
-      busy = true
-      clearError()
+      const info = appendText(row, 'div', '')
+      const titleBtn = btn(info, m.nome, e => { e.stopPropagation(); openMachine(m.id) }, 'plain lab-link')
+      titleBtn.setAttribute('aria-label', 'Abrir ' + m.nome)
+      appendText(info, 'small', [m.modeloNome, m.localizacao || 'Localização não informada'].join(' · '))
+      appendText(info, 'small', 'Serial ' + m.portaSerial + ' · ' + m.baudRate + ' bps · Token ' + m.tokenPrefixo)
+
+      const conn = appendText(row, 'div', '')
+      const dot = appendText(conn, 'span', m.conectada ? 'Conectada' : 'Aguardando coletor')
+      dot.className = 'int-status-dot'
+      dot.dataset.online = String(Boolean(m.conectada))
+      appendText(conn, 'small', m.ultimoSinal ? 'Último sinal: ' + fmtDateTime(m.ultimoSinal) : 'Sem transmissão ainda')
+
+      const counts = appendText(row, 'div', '')
+      counts.className = 'int-machine-counts'
+      for (const [label, val] of [
+        ['CQ (PRO IN)', m.pendentesCq],
+        ['Pacientes', m.pendentesPacientes],
+        ['Histórico', m.lotesConferidos]
+      ]) {
+        const box = appendText(counts, 'div', '')
+        appendText(box, 'small', label)
+        appendText(box, 'strong', String(val))
+      }
+
+      const actions = appendText(row, 'div', '')
+      btn(actions, 'Abrir →', e => { e.stopPropagation(); openMachine(m.id) }, 'primary')
+    }
+  }
+
+  function openAddMachineModal() {
+    const cur = state
+    if (!cur) return
+    const dlg = el('intDialog')
+    el('intDialogTitle').textContent = 'Adicionar Máquina'
+    el('intDialogSub').textContent = 'Cadastre o equipamento para iniciar o interfaceamento.'
+    el('intDialogError').textContent = ''
+    const body = el('intDialogBody')
+    body.replaceChildren()
+
+    const form = appendText(body, 'form', '')
+    const lNome = appendText(form, 'label', 'Nome da Máquina')
+    lNome.className = 'hx-field'
+    const iNome = appendText(lNome, 'input', '')
+    iNome.name = 'nome'; iNome.required = true; iNome.maxLength = 100
+    iNome.placeholder = 'Ex.: COBAS MIRA 01'
+
+    const lLoc = appendText(form, 'label', 'Localização da Máquina')
+    lLoc.className = 'hx-field'
+    const iLoc = appendText(lLoc, 'input', '')
+    iLoc.name = 'localizacao'; iLoc.maxLength = 128
+    iLoc.placeholder = 'Ex.: Setor Bioquímica · Bancada 1'
+
+    const lMod = appendText(form, 'label', 'Selecionar Máquina')
+    lMod.className = 'hx-field'
+    const sMod = appendText(lMod, 'select', '')
+    sMod.name = 'modelo'; sMod.required = true
+    for (const mod of cur.modelos) {
+      sMod.add(new Option(mod.nome + ' (' + mod.fabricante + ')', mod.codigo))
+    }
+
+    const actions = appendText(form, 'div', '')
+    actions.className = 'hx-actions'
+    btn(actions, 'Cancelar', () => dlg.close())
+    const submit = appendText(actions, 'button', 'Adicionar Máquina')
+    submit.type = 'submit'
+    submit.className = 'hx-btn primary'
+
+    form.onsubmit = async e => {
+      e.preventDefault()
+      submit.disabled = true
+      el('intDialogError').textContent = ''
       try {
-        const created = await api(`${basePath}/estacoes`, {
-          unidade: selectedUnit || null,
-          nome: nome.value,
-          modelo: 'COBAS MIRA',
-          patrimonio: patrimonio.value,
-          modo: modo.value,
-          transporte: transporte.value,
-          portaSerial: porta.value,
-          baud: 9600, bits: 8, parity: 'N', stops: 1.0, flow: 'none',
-          caminhoTxt: txtPath.value
+        const res = await api(basePath() + '/maquinas', {
+          unidade: cur.unidade,
+          nome: iNome.value.trim(),
+          localizacao: iLoc.value.trim(),
+          modelo: sMod.value
         })
-        lastTokenBox = created
-        selectedStation = created.id
-        box.remove()
-        renderTokenBanner()
-        await load()
+        cur.tokenRecente = res.token
+        dlg.close()
+        await loadList()
+        await openMachine(res.id)
       } catch (err) {
-        showError(err)
-      } finally {
-        busy = false
+        submit.disabled = false
+        el('intDialogError').textContent = err.message
       }
     }
+    dlg.showModal()
+    iNome.focus()
   }
 
-  function render() {
-    renderTokenBanner()
-    toolbar.replaceChildren()
-    const uLabel = el(toolbar, 'label', 'Unidade')
-    const uSel = el(uLabel, 'select')
-    for (const u of state.unidades || []) uSel.add(new Option(u.nome, u.id))
-    uSel.value = selectedUnit
-    uSel.onchange = () => { selectedUnit = uSel.value; selectedStation = ''; load() }
+  async function openMachine(id) {
+    stopPoll()
+    const cur = state
+    if (!cur) return
+    cur.maquinaId = id
+    cur.escolhas = {}
+    cur.mapeamentoCq = {}
+    cur.ultimoLote = null
+    activeTab = 'rotina'
+    el('intListView').hidden = true
+    el('intMachineView').hidden = false
+    updateTabButtons()
+    await refreshMachine(true)
+    startPoll()
+  }
 
-    const dLabel = el(toolbar, 'label', 'Sessão')
-    const dInp = el(dLabel, 'input')
-    dInp.type = 'date'
-    dInp.value = selectedDate
-    dInp.onchange = () => { selectedDate = dInp.value; load() }
+  function backToList() {
+    stopPoll()
+    if (!state) return
+    state.maquinaId = null
+    state.detalhe = null
+    state.ultimoLote = null
+    el('intMachineView').hidden = true
+    el('intListView').hidden = false
+    setCrumb(null)
+    loadList()
+  }
 
-    const barBtns = el(toolbar, 'div', '', 'mi-tabs')
-    btn(barBtns, 'Atualizar fila', () => load())
-    if (state.podeGerirEstacao) {
-      btn(barBtns, '+ Nova estação', openNewStationForm, 'primary')
+  function startPoll() {
+    stopPoll()
+    pollTimer = setInterval(() => {
+      if (!state?.maquinaId || el('intWork').hidden || activeTab !== 'rotina') return
+      if (el('intDialog')?.open) return
+      const active = document.activeElement
+      if (active && ['SELECT', 'INPUT', 'TEXTAREA'].includes(active.tagName) && el('intTabContent').contains(active)) return
+      refreshMachine(false)
+    }, 5000)
+  }
+
+  function updateTabButtons() {
+    for (const b of document.querySelectorAll('#intTabs button')) {
+      b.setAttribute('aria-pressed', String(b.dataset.intTab === activeTab))
+    }
+  }
+
+  async function switchTab(tab) {
+    activeTab = tab
+    updateTabButtons()
+    if (tab === 'rotina') {
+      await refreshMachine(true)
+      startPoll()
+    } else {
+      stopPoll()
+      if (tab === 'txt') await renderTxtTab()
+      else if (tab === 'historico') await renderHistoricoTab()
+      else if (tab === 'config') await renderConfigTab()
+    }
+  }
+
+  async function refreshMachine(showLoading = false) {
+    const cur = state
+    if (!cur?.maquinaId) return
+    const seq = ++reqSeq
+    if (showLoading) el('intTabContent').textContent = 'Carregando rotina…'
+    try {
+      const data = await api(basePath() + '/maquinas/' + cur.maquinaId + '?unidade=' + encodeURIComponent(cur.unidade))
+      if (seq !== reqSeq || state !== cur || cur.maquinaId !== data.maquina.id) return
+      cur.detalhe = data
+      setCrumb(data.maquina.nome)
+      renderMachineHeader(data.maquina)
+      if (activeTab === 'rotina') renderRotinaTab(data)
+    } catch (err) {
+      if (seq === reqSeq) el('intNotice').textContent = err.message
+    }
+  }
+
+  function renderMachineHeader(m) {
+    el('intMachineMeta').replaceChildren()
+    const dot = appendText(el('intMachineMeta'), 'span', m.conectada ? 'Conectada (tempo real)' : 'Aguardando sinal do coletor')
+    dot.className = 'int-status-dot'
+    dot.dataset.online = String(Boolean(m.conectada))
+    appendText(el('intMachineMeta'), 'small', [m.modeloNome, m.localizacao || 'Sem localização', m.portaSerial + ' · ' + m.baudRate + ' bps'].join(' · '))
+    if (m.ultimoSinal) appendText(el('intMachineMeta'), 'small', 'Último sinal: ' + fmtDateTime(m.ultimoSinal))
+  }
+
+  function renderRotinaTab(data) {
+    const cur = state
+    const host = el('intTabContent')
+    host.replaceChildren()
+
+    // Banner de lote recém-conferido (download / impressão enxuta + atalho Bioquímica CQ)
+    if (cur.ultimoLote) {
+      const b = appendText(host, 'section', '')
+      b.className = 'int-banner'
+      const l = cur.ultimoLote
+      appendText(b, 'strong', 'Conferência registrada com sucesso!')
+      appendText(b, 'p',
+        'Pacientes: ' + l.totalPacientes + ' (' + l.totalExames + ' exames) · ' +
+        'Controle de Qualidade (PRO IN): ' + l.totalCq +
+        (l.cqEnviados ? ' · ' + l.cqEnviados + ' enviado(s) ao Controle de Qualidade (Bioquímica).' : '.'))
+      const acts = appendText(b, 'div', '')
+      acts.className = 'hx-group'
+      if (l.totalPacientes > 0) {
+        btn(acts, 'Baixar PDF enxuto (Pacientes)', () => downloadPatientPdf(l.loteId, false), 'primary')
+        btn(acts, 'Imprimir enxuto (Pacientes)', () => downloadPatientPdf(l.loteId, true))
+      }
+      if (l.cqEnviados > 0) {
+        btn(acts, 'Ir para Controle de Qualidade (Bioquímica) →', () => goLab('qualidade', {destino: {area: 'bioquimica'}}))
+      }
+      btn(acts, 'Fechar aviso', () => { cur.ultimoLote = null; renderRotinaTab(data) }, 'plain')
     }
 
-    stationsBox.replaceChildren()
-    stationActions.replaceChildren()
-    queueHost.replaceChildren()
+    // Token recém-criado ao adicionar máquina
+    if (cur.tokenRecente) {
+      const tb = appendText(host, 'section', '')
+      tb.className = 'int-token-box'
+      appendText(tb, 'strong', 'Máquina cadastrada! Baixe o App Coletor para conectar o COBAS MIRA em tempo real:')
+      appendText(tb, 'code', cur.tokenRecente)
+      const g = appendText(tb, 'div', '')
+      g.className = 'hx-group'
+      btn(g, 'Baixar App Coletor (.py)', () => downloadCollector('py', cur.tokenRecente), 'primary')
+      btn(g, 'Baixar Inicializador Windows (.bat)', () => downloadCollector('bat', cur.tokenRecente))
+      btn(g, 'Copiar token', () => navigator.clipboard?.writeText(cur.tokenRecente))
+      btn(g, 'Ocultar token', () => { cur.tokenRecente = null; renderRotinaTab(data) }, 'plain')
+    }
 
-    if (!state.estacoes || !state.estacoes.length) {
-      const empty = el(stationsBox, 'div', '', 'mi-detail')
-      el(empty, 'h3', 'Nenhuma estação cadastrada nesta unidade')
-      el(empty, 'p', 'Cadastre a estação do COBAS MIRA para gerar o token de autenticação do coletor Windows (COM5 direta ou monitoramento do TXT do Print Cobas).')
-      if (state.podeGerirEstacao) btn(empty, '+ Cadastrar primeira estação COBAS MIRA', openNewStationForm, 'primary')
+    const totalPendentes = data.totalPendentesCq + data.totalPendentesPacientes
+    if (totalPendentes === 0) {
+      const empty = appendText(host, 'section', '')
+      empty.className = 'hx-panel'
+      appendText(empty, 'h3', 'Aguardando resultados do COBAS MIRA')
+      appendText(empty, 'p', 'A rotina está conectada e escutando continuamente. Resultados de PRO IN (Controle de Qualidade) e Pacientes aparecerão aqui automaticamente separados. PRO EX e erros são filtrados automaticamente.')
+      const acts = appendText(empty, 'div', '')
+      acts.className = 'hx-group'
+      btn(acts, 'Simular envio COBAS MIRA (teste)', () => ingestSimulation())
+      btn(acts, 'Ir para Configuração / Coletor', () => switchTab('config'), 'plain')
       return
     }
 
-    let currentStation = state.estacoes.find(e => e.id === selectedStation) || state.estacoes[0]
-    selectedStation = currentStation.id
+    // 1. CONTROLE DE QUALIDADE (PRO IN)
+    const cqSec = appendText(host, 'section', '')
+    cqSec.className = 'hx-panel'
+    const cqHead = appendText(cqSec, 'div', '')
+    cqHead.className = 'int-section-head'
+    appendText(cqHead, 'h3', 'Controle de Qualidade (PRO IN)')
+    appendText(cqHead, 'span', data.gruposCq.length + (data.gruposCq.length === 1 ? ' exame' : ' exames')).className = 'hx-tag'
 
-    for (const est of state.estacoes) {
-      const card = btn(stationsBox, '', () => { selectedStation = est.id; selectedFichaId = ''; load() }, 'mi-station-card')
-      card.setAttribute('aria-pressed', String(est.id === currentStation.id))
-      card.dataset.stationId = est.id
-      const head = el(card, 'div', '', 'mi-top')
-      el(head, 'strong', est.nome)
-      const stLabel = !est.ativa ? 'Revogada' : (ESTACAO_ESTADO[est.estadoEstacao] || est.estadoEstacao)
-      el(head, 'span', stLabel, 'mi-state' + (['listening', 'txt_watch'].includes(est.estadoEstacao) && est.ativa ? ' ok' : ''))
-      const trInfo = est.transporte === 'txt_fechado' ? `TXT · ${est.caminhoTxt}` : `${est.portaSerial} · 9600 8N1`
-      el(card, 'small', `${est.modelo}${est.patrimonio ? ' · ' + est.patrimonio : ''} · ${MODO_LABEL[est.modo] || est.modo} · ${trInfo}`)
-      const sinal = est.ultimoSinalEm ? `Último sinal: ${new Date(est.ultimoSinalEm).toLocaleString('pt-BR')}` : 'Aguardando primeiro sinal do agente'
-      const bytes = est.detalheEstacao?.bytesTotal != null ? ` · ${est.detalheEstacao.bytesTotal} bytes` : ''
-      el(card, 'small', `${est.pendentes} pendentes de ${est.totalFichas} fichas · ${sinal}${bytes}`)
-    }
-
-    // Ações da estação selecionada
-    const actHead = el(stationActions, 'div', '', 'mi-tabs')
-    if (state.podeConferir && currentStation.ativa) {
-      const upLabel = el(actHead, 'label', 'Importar TXT fechado…', 'mi-file-btn')
-      const upInp = el(upLabel, 'input')
-      upInp.type = 'file'
-      upInp.accept = '.txt'
-      upInp.onchange = async () => {
-        const f = upInp.files[0]
-        if (!f) return
-        clearError()
-        try {
-          const text = await f.text()
-          await api(`${basePath}/estacoes/${currentStation.id}/importar-txt`, {
-            nomeArquivo: f.name,
-            rodada: 'R1',
-            sessaoDia: selectedDate,
-            brutoTexto: text
-          })
-          await load()
-        } catch (err) {
-          showError(err)
-        }
-        upInp.value = ''
-      }
-    }
-    btn(actHead, 'Baixar TXT bruto', async () => {
-      try {
-        const blob = await api(`${basePath}/estacoes/${currentStation.id}/txt?data=${encodeURIComponent(selectedDate)}`, undefined, true)
-        const a = document.createElement('a')
-        a.href = URL.createObjectURL(blob)
-        a.download = `COBAS-MIRA-${selectedDate || 'hoje'}.txt`
-        a.click()
-        setTimeout(() => URL.revokeObjectURL(a.href), 1000)
-      } catch (err) { showError(err) }
-    })
-    if (state.podeGerirEstacao && currentStation.ativa) {
-      btn(actHead, 'Rotacionar token', async () => {
-        clearError()
-        try {
-          lastTokenBox = await api(`${basePath}/estacoes/${currentStation.id}/rotacionar`, {})
-          renderTokenBanner()
-          await load()
-        } catch (err) { showError(err) }
-      })
-      btn(actHead, 'Revogar estação', async () => {
-        clearError()
-        try {
-          await api(`${basePath}/estacoes/${currentStation.id}/revogar`, {})
-          await load()
-        } catch (err) { showError(err) }
-      })
-    }
-
-    // Mapa de exames retrátil
-    const mapBox = disclosure(stationActions, `Mapa de exames aprovados (${(state.mapas || []).filter(m => m.ativo).length} ativos)`)
-    const mapList = el(mapBox, 'div', '', 'mi-map-list')
-    for (const m of state.mapas || []) {
-      const row = el(mapList, 'div', '', 'mi-map-row')
-      el(row, 'span', `${m.codigoEquipamento} → ${m.exameDestino} (${m.unidadeEsperada})${m.ativo ? '' : ' · INATIVO'}`)
-      if (state.podeGerirEstacao) {
-        btn(row, m.ativo ? 'Desativar' : 'Ativar', async () => {
-          try {
-            await api(`${basePath}/estacoes/${currentStation.id}/mapas`, {
-              codigoEquipamento: m.codigoEquipamento,
-              exameDestino: m.exameDestino,
-              unidadeEsperada: m.unidadeEsperada,
-              casasDecimais: m.casasDecimais,
-              flagsAdmitidas: m.flagsAdmitidas,
-              ativo: !m.ativo
-            })
-            await load()
-          } catch (err) { showError(err) }
-        })
-      }
-    }
-    if (state.podeGerirEstacao) {
-      const mf = el(mapBox, 'form', '', 'mi-form-grid')
-      const cIn = el(el(mf, 'label', 'Código COBAS'), 'input')
-      cIn.required = true; cIn.placeholder = 'Ex.: GLIC'
-      const dIn = el(el(mf, 'label', 'Exame destino'), 'input')
-      dIn.required = true; dIn.placeholder = 'Ex.: Glicose'
-      const uIn = el(el(mf, 'label', 'Unidade'), 'input')
-      uIn.required = true; uIn.placeholder = 'Ex.: mg/dl'
-      const sBtn = el(mf, 'button', 'Salvar no mapa', 'primary')
-      sBtn.type = 'submit'
-      mf.onsubmit = async ev => {
-        ev.preventDefault()
-        try {
-          await api(`${basePath}/estacoes/${currentStation.id}/mapas`, {
-            codigoEquipamento: cIn.value, exameDestino: dIn.value, unidadeEsperada: uIn.value, ativo: true
-          })
-          await load()
-        } catch (err) { showError(err) }
-      }
-    }
-
-    renderQueue(currentStation)
-  }
-
-  function renderQueue(currentStation) {
-    queueHost.replaceChildren()
-    const all = state.fichas || []
-    const top = el(queueHost, 'div', '', 'mi-top')
-    const prontas = all.filter(f => f.status === 'conferida' || f.status === 'lancada').length
-    el(top, 'strong', `Fila real · ${prontas} de ${all.length} fichas conferidas/lançadas`)
-    el(top, 'small', `${currentStation.nome} · Sessão ${selectedDate} · Token ${currentStation.tokenPrefixo}`)
-
-    const filtros = {
-      'Todas': () => true,
-      'Pendentes': f => !['conferida', 'lancada'].includes(f.status),
-      'Ambíguas': f => f.status === 'ambigua' || f.ambigua,
-      'Repetições': f => f.status === 'repeticao',
-      'Incompletas': f => f.status === 'incompleta' || f.incompleta,
-      'Conferidas': f => f.status === 'conferida',
-      'Lançadas': f => f.status === 'lancada',
-      'Divergentes': f => f.status === 'divergente'
-    }
-    const tabs = el(queueHost, 'div', '', 'mi-tabs')
-    for (const [k, fn] of Object.entries(filtros)) {
-      const b = btn(tabs, `${k} ${all.filter(fn).length}`, () => { filtro = k; renderQueue(currentStation) })
-      b.setAttribute('aria-pressed', String(k === filtro))
-    }
-
-    const search = el(queueHost, 'input')
-    search.type = 'search'
-    search.value = busca
-    search.placeholder = 'Buscar por posição, sufixo, exame, código completo ou atendimento'
-    search.oninput = () => { busca = search.value.toLowerCase().trim(); renderQueue(currentStation) }
-
-    const rows = all.filter(f => filtros[filtro](f) &&
-      [f.posicao, f.sufixo, f.codigoCompleto, f.atendimento, f.amostra,
-        ...(f.medicoes || []).map(m => m.codigo + ' ' + m.valorLiteral)].join(' ').toLowerCase().includes(busca))
-
-    const layout = el(queueHost, 'div', '', 'mi-layout')
-    const lista = el(layout, 'div', '', 'mi-list')
-    const detail = el(layout, 'div', '', 'mi-detail')
-    const current = rows.find(f => f.id === selectedFichaId) || rows[0]
-    selectedFichaId = current?.id || ''
-
-    if (!rows.length) {
-      el(lista, 'p', 'Nenhuma ficha nesta seleção. Envie leituras pela COM5/TXT ou importe um arquivo fechado acima.')
+    if (!data.gruposCq.length) {
+      appendText(cqSec, 'p', 'Nenhum resultado de PRO IN pendente no momento.')
     } else {
-      for (const f of rows) {
-        const b = btn(lista, '', () => { selectedFichaId = f.id; renderQueue(currentStation) })
-        b.dataset.realFicha = f.id
-        b.setAttribute('aria-pressed', String(f === current))
-        el(b, 'strong', `Pos. ${f.posicao} · ${f.sufixo}${f.codigoCompleto ? ' (' + f.codigoCompleto + ')' : ''}`)
-        el(b, 'span', STATUS_LABEL[f.status] || f.status, 'mi-state')
+      for (const g of data.gruposCq) {
+        if (!cur.mapeamentoCq[g.chave] && g.referenciaSugeridaId) {
+          cur.mapeamentoCq[g.chave] = g.referenciaSugeridaId
+        }
+        const card = appendText(cqSec, 'article', '')
+        card.className = 'int-cq-item'
+        card.dataset.groupKey = g.chave
+
+        const grid = appendText(card, 'div', '')
+        grid.className = 'int-cq-row'
+
+        const left = appendText(grid, 'div', '')
+        appendText(left, 'strong', g.identificador + ' · ' + g.exame)
+        if (g.leituras.length === 1) {
+          const l = g.leituras[0]
+          const line = appendText(left, 'div', '')
+          line.style.marginTop = '6px'
+          appendText(line, 'span', l.valorTexto + (l.unidadeMedida ? ' ' + l.unidadeMedida : '')).className = 'int-single-pill'
+          appendText(line, 'small', '  Recebido às ' + fmtTime(l.recebidoEm))
+        } else {
+          renderDuplicateBox(left, g)
+        }
+
+        const right = appendText(grid, 'div', '')
+        if (data.podeEnviarCq) {
+          const lab = appendText(right, 'label', 'Destino no CQ Bioquímica')
+          lab.className = 'hx-field'
+          const sel = appendText(lab, 'select', '')
+          sel.add(new Option('Não enviar ao CQ agora', ''))
+          for (const r of data.referenciasBioquimica) {
+            sel.add(new Option([r.nome, r.nivel, 'Lote ' + r.lote].filter(Boolean).join(' · '), r.id))
+          }
+          sel.value = cur.mapeamentoCq[g.chave] || ''
+          sel.onchange = () => { cur.mapeamentoCq[g.chave] = sel.value || null }
+        } else {
+          appendText(right, 'small', 'Seu vínculo não possui permissão para gravar diretamente no CQ.')
+        }
       }
     }
 
-    if (current) renderFichaDetail(detail, current)
-    else el(detail, 'p', 'Selecione uma ficha para inspecionar a impressão original e registrar a conferência.')
+    // 2. RESULTADOS DE PACIENTES
+    const pacSec = appendText(host, 'section', '')
+    pacSec.className = 'hx-panel'
+    const pacHead = appendText(pacSec, 'div', '')
+    pacHead.className = 'int-section-head'
+    appendText(pacHead, 'h3', 'Resultados de Pacientes')
+    appendText(pacHead, 'span', data.gruposPacientes.length + (data.gruposPacientes.length === 1 ? ' paciente' : ' pacientes')).className = 'hx-tag'
 
-    // Controles / Calibrações separados
-    const ctrls = state.controles || []
-    const ctrlBox = disclosure(queueHost, `Controles e Calibração/CQ separados (${ctrls.length})`)
-    if (!ctrls.length) el(ctrlBox, 'p', 'Nenhum bloco de controle ou calibração nesta sessão.')
-    for (const c of ctrls) {
-      const d = disclosure(ctrlBox, `${c.categoria.toUpperCase()} · Pos. ${c.posicao} · ${c.sufixo}`)
-      el(d, 'p', c.motivoRetencao || 'Preservado fora da fila de pacientes.')
-      for (const m of c.medicoes || []) el(d, 'pre', m.brutoBloco)
-    }
+    if (!data.gruposPacientes.length) {
+      appendText(pacSec, 'p', 'Nenhum resultado de paciente pendente no momento.')
+    } else {
+      for (const p of data.gruposPacientes) {
+        const card = appendText(pacSec, 'article', '')
+        card.className = 'int-pac-card'
+        appendText(card, 'strong', p.identificador)
 
-    // Eventos e recibos
-    const evs = state.eventos || []
-    const evBox = disclosure(queueHost, `Eventos recebidos e recibos (${evs.length})`)
-    if (!evs.length) el(evBox, 'p', 'Nenhum evento sincronizado nesta sessão.')
-    for (const e of evs) {
-      el(evBox, 'p', `${e.origem} · Evento ${e.eventoExternoId.slice(0, 14)} · Recibo ${e.reciboId.slice(0, 8)} · ${e.brutoBytes} bytes · ${e.conflito ? 'CONFLITO' : 'OK'} · ${new Date(e.recebidoEm).toLocaleString('pt-BR')}`)
-    }
-  }
+        const simples = p.exames.filter(ex => ex.leituras.length === 1)
+        const duplicados = p.exames.filter(ex => ex.leituras.length > 1)
 
-  function renderFichaDetail(detail, f) {
-    const head = el(detail, 'div', '', 'mi-top')
-    const cods = [...new Set((f.medicoes || []).map(m => m.codigo))].join(', ')
-    el(head, 'h3', `Posição ${f.posicao} · Sufixo ${f.sufixo} · ${cods || 'Sem exame'}`)
-    el(head, 'span', STATUS_LABEL[f.status] || f.status, 'mi-state')
-    if (f.motivoRetencao) el(detail, 'p', f.motivoRetencao)
-    el(detail, 'small', `Rodada ${f.rodada} · Revisão ${f.revisao}`)
-
-    const orig = disclosure(detail, `Ver impressão original (${(f.medicoes || []).length})`)
-    const seenRaw = new Set()
-    for (const m of f.medicoes || []) {
-      if (!seenRaw.has(m.brutoBloco)) {
-        seenRaw.add(m.brutoBloco)
-        el(orig, 'pre', m.brutoBloco)
-      }
-    }
-
-    const msg = el(detail, 'p', '', 'mi-error')
-    msg.setAttribute('role', 'alert')
-
-    if (f.incompleta || f.status === 'incompleta') {
-      el(detail, 'p', 'Impressão parcial ou incompleta. A ficha permanece retida para conferência na bancada.')
-    } else if (f.status === 'conferida' || f.status === 'lancada') {
-      const escolhida = (f.medicoes || []).find(m => m.id === f.medicaoEscolhidaId)
-      const valTxt = escolhida ? [escolhida.codigo, escolhida.comparador, escolhida.valorLiteral, escolhida.unidade, escolhida.flag].filter(Boolean).join(' ') : ''
-      el(detail, 'strong', `Pedido ${f.codigoCompleto} · ${f.atendimento} · ${f.amostra}${valTxt ? ' → ' + valTxt : ''}`)
-      if (f.status === 'lancada') {
-        el(detail, 'p', `Lançado no CompuLab · Protocolo: ${f.lancamentoProtocolo}${f.lancamentoObs ? ' · ' + f.lancamentoObs : ''}`)
-      }
-      if (state.podeConferir) {
-        if (f.status === 'conferida') {
-          const lForm = el(detail, 'form', '', 'mi-form')
-          el(lForm, 'strong', 'Lançamento assistido no CompuLab')
-          const pIn = el(el(lForm, 'label', 'Protocolo / confirmação CompuLab'), 'input')
-          pIn.required = true; pIn.placeholder = 'Ex.: COMP-2026-001'
-          const oIn = el(el(lForm, 'label', 'Observação (opcional)'), 'input')
-          oIn.placeholder = 'Conferido no destino'
-          const lBtns = el(lForm, 'div', '', 'mi-tabs')
-          const okBtn = el(lBtns, 'button', 'Confirmar lançamento no CompuLab', 'primary')
-          okBtn.type = 'submit'
-          btn(lBtns, 'Copiar resumo', async () => {
-            try { await navigator.clipboard.writeText(`${f.codigoCompleto} | ${f.atendimento} | ${f.amostra} | ${valTxt}`) } catch {}
-          })
-          btn(lBtns, 'Reabrir conferência', async () => {
-            try {
-              await api(`${basePath}/fichas/${f.id}/reabrir`, { revisao: f.revisao, motivo: 'Reaberta para nova conferência' })
-              await load()
-            } catch (err) { msg.textContent = err.message }
-          })
-          lForm.onsubmit = async ev => {
-            ev.preventDefault()
-            try {
-              await api(`${basePath}/fichas/${f.id}/lancar`, {
-                revisao: f.revisao, acao: 'lancar', protocolo: pIn.value, observacao: oIn.value
-              })
-              await load()
-            } catch (err) { msg.textContent = err.message }
+        if (simples.length) {
+          const pills = appendText(card, 'div', '')
+          pills.className = 'int-pac-exams'
+          for (const ex of simples) {
+            const l = ex.leituras[0]
+            appendText(pills, 'span', ex.exame + ': ' + l.valorTexto + (l.unidadeMedida ? ' ' + l.unidadeMedida : '')).className = 'int-single-pill'
           }
         }
-        const divBox = disclosure(detail, 'Sinalizar divergência no CompuLab')
-        const df = el(divBox, 'form', '', 'mi-form')
-        const dObs = el(el(df, 'label', 'Motivo da divergência'), 'input')
-        dObs.required = true; dObs.placeholder = 'Ex.: Valor divergente ou paciente incorreto no CompuLab'
-        const dSub = el(df, 'button', 'Registrar divergência')
-        dSub.type = 'submit'
-        df.onsubmit = async ev => {
-          ev.preventDefault()
-          try {
-            await api(`${basePath}/fichas/${f.id}/lancar`, {
-              revisao: f.revisao, acao: 'divergencia', protocolo: '', observacao: dObs.value
-            })
-            await load()
-          } catch (err) { msg.textContent = err.message }
-        }
-      }
-    } else if (f.status === 'divergente') {
-      el(detail, 'p', `Divergência registrada: ${f.lancamentoObs}`)
-      if (state.podeConferir) {
-        btn(detail, 'Reabrir para nova conferência', async () => {
-          try {
-            await api(`${basePath}/fichas/${f.id}/reabrir`, { revisao: f.revisao, motivo: 'Reaberta após divergência' })
-            await load()
-          } catch (err) { msg.textContent = err.message }
-        }, 'primary')
-      }
-    } else if (state.podeConferir) {
-      const form = el(detail, 'form', '', 'mi-form')
-      const group = el(form, 'fieldset')
-      el(group, 'legend', 'Medição literal do equipamento')
-      for (const [i, m] of (f.medicoes || []).entries()) {
-        const l = el(group, 'label')
-        const r = el(l, 'input')
-        r.type = 'radio'; r.name = 'medicaoId'; r.value = m.id; r.required = true
-        r.checked = f.medicoes.length === 1
-        const txt = [m.codigo, m.comparador, m.valorLiteral, m.unidade, m.flag, m.carimboMaquina ? `(${m.carimboMaquina})` : ''].filter(Boolean).join(' ')
-        el(l, 'span', `Leitura ${i + 1} · ${txt}`)
-      }
-      const codIn = el(el(form, 'label', `Código completo (deve terminar em ${f.sufixo})`), 'input')
-      codIn.required = true; codIn.placeholder = `Ex.: 206${f.sufixo}`
-      const atIn = el(el(form, 'label', 'Atendimento'), 'input')
-      atIn.required = true; atIn.placeholder = 'Ex.: AT-2026-001'
-      const amIn = el(el(form, 'label', 'Amostra'), 'input')
-      amIn.required = true; amIn.placeholder = 'Ex.: AM-001'
-      const check = el(form, 'label', '', 'mi-check')
-      const confirm = el(check, 'input')
-      confirm.type = 'checkbox'; confirm.required = true
-      el(check, 'span', 'Conferi posição, etiqueta completa, atendimento, amostra e exame.')
-      const save = el(form, 'button', 'Registrar conferência', 'primary')
-      save.type = 'submit'
-      form.onsubmit = async ev => {
-        ev.preventDefault()
-        msg.textContent = ''
-        try {
-          await api(`${basePath}/fichas/${f.id}/conferir`, {
-            revisao: f.revisao,
-            medicaoId: form.elements.medicaoId.value,
-            codigoCompleto: codIn.value,
-            atendimento: atIn.value,
-            amostra: amIn.value,
-            confirmado: confirm.checked,
-            observacao: ''
-          })
-          await load()
-        } catch (err) {
-          msg.textContent = err.message
+        if (duplicados.length) {
+          const dups = appendText(card, 'div', '')
+          dups.className = 'int-pac-dup-list'
+          for (const ex of duplicados) renderDuplicateBox(dups, ex)
         }
       }
     }
 
-    if (f.decisoes && f.decisoes.length) {
-      const hist = disclosure(detail, `Histórico auditado (${f.decisoes.length})`)
-      for (const h of f.decisoes) {
-        el(hist, 'strong', `${h.acao.toUpperCase()}${h.codigoCompleto ? ' · ' + h.codigoCompleto : ''}${h.valorLiteral ? ' · ' + h.valorLiteral : ''}${h.protocolo ? ' · ' + h.protocolo : ''}`)
-        el(hist, 'small', `${new Date(h.instante).toLocaleString('pt-BR')} · ${h.autorEmail} · rev. ${h.revisao}${h.observacao ? ' · ' + h.observacao : ''}`)
+    // Barra fixa de conferência
+    const bar = appendText(host, 'div', '')
+    bar.className = 'int-confirm-bar'
+
+    const leftBar = appendText(bar, 'div', '')
+    let sendCqCheck = null
+    if (data.podeEnviarCq && data.gruposCq.length) {
+      const chkLab = appendText(leftBar, 'label', '')
+      chkLab.style.display = 'inline-flex'
+      chkLab.style.alignItems = 'center'
+      chkLab.style.gap = '8px'
+      sendCqCheck = document.createElement('input')
+      sendCqCheck.type = 'checkbox'
+      sendCqCheck.checked = true
+      chkLab.append(sendCqCheck, document.createTextNode('Registrar PRO IN automaticamente no Controle de Qualidade (Bioquímica)'))
+    } else {
+      appendText(leftBar, 'small', 'Ao conferir, o PDF enxuto de pacientes ficará pronto para download e impressão.')
+    }
+
+    const acts = appendText(bar, 'div', '')
+    acts.className = 'hx-group'
+    btn(acts, 'Conferir todos', () => confirmRoutine(data, sendCqCheck ? sendCqCheck.checked : false), 'primary')
+  }
+
+  function renderDuplicateBox(parent, grupo) {
+    const cur = state
+    const box = appendText(parent, 'div', '')
+    box.className = 'int-dup-box'
+    box.dataset.dupKey = grupo.chave
+    appendText(box, 'span', grupo.exame + ' · ' + grupo.leituras.length + ' resultados recebidos — escolha qual deve "Passar":').className = 'int-dup-title'
+    const opts = appendText(box, 'div', '')
+    opts.className = 'int-dup-options'
+    for (const l of grupo.leituras) {
+      const lab = appendText(opts, 'label', '')
+      lab.className = 'int-dup-opt'
+      const radio = document.createElement('input')
+      radio.type = 'radio'
+      radio.name = 'dup_' + grupo.chave
+      radio.value = l.id
+      radio.checked = cur.escolhas[grupo.chave] === l.id
+      radio.onchange = () => {
+        cur.escolhas[grupo.chave] = l.id
+        box.classList.remove('missing')
       }
+      lab.append(
+        radio,
+        document.createTextNode(l.valorTexto + (l.unidadeMedida ? ' ' + l.unidadeMedida : '') + ' (' + fmtTime(l.recebidoEm) + ')')
+      )
     }
   }
 
-  load()
-}
+  async function confirmRoutine(data, enviarParaCq) {
+    const cur = state
+    if (!cur?.maquinaId) return
+    el('intNotice').textContent = ''
+
+    // Verifica se todas as duplicatas foram escolhidas
+    const faltando = []
+    for (const g of data.gruposCq) {
+      if (g.leituras.length > 1 && !cur.escolhas[g.chave]) faltando.push(g.chave)
+    }
+    for (const p of data.gruposPacientes) {
+      for (const ex of p.exames) {
+        if (ex.leituras.length > 1 && !cur.escolhas[ex.chave]) faltando.push(ex.chave)
+      }
+    }
+    if (faltando.length) {
+      el('intNotice').textContent = 'Selecione qual resultado deve "Passar" nos exames com resultados repetidos destacados em vermelho.'
+      for (const key of faltando) {
+        const box = el('intTabContent').querySelector('[data-dup-key="' + CSS.escape(key) + '"]')
+        if (box) box.classList.add('missing')
+      }
+      const first = el('intTabContent').querySelector('.int-dup-box.missing')
+      first?.scrollIntoView({behavior: 'smooth', block: 'center'})
+      return
+    }
+
+    const mapaCqLimpo = {}
+    for (const [k, v] of Object.entries(cur.mapeamentoCq)) {
+      if (v) mapaCqLimpo[k] = v
+    }
+
+    try {
+      const resp = await api(basePath() + '/maquinas/' + cur.maquinaId + '/conferir', {
+        unidade: cur.unidade,
+        dataRotina: data.hoje,
+        rodada: data.maquina.nome,
+        enviarParaCq,
+        escolhas: cur.escolhas,
+        mapeamentoCq: mapaCqLimpo
+      })
+      cur.escolhas = {}
+      cur.mapeamentoCq = {}
+      cur.ultimoLote = resp
+      await refreshMachine(true)
+    } catch (err) {
+      el('intNotice').textContent = err.message
+    }
+  }
+
+  async function downloadPatientPdf(loteId, imprimir = false) {
+    const cur = state
+    if (!cur?.maquinaId) return
+    try {
+      const url = basePath() + '/maquinas/' + cur.maquinaId + '/lotes/' + loteId +
+        '/pdf?unidade=' + encodeURIComponent(cur.unidade) + (imprimir ? '&imprimir=true' : '')
+      const blob = await api(url, undefined, true)
+      const blobUrl = URL.createObjectURL(blob)
+      if (imprimir) {
+        const win = window.open(blobUrl, '_blank', 'noopener')
+        if (!win) {
+          const a = document.createElement('a')
+          a.href = blobUrl; a.download = 'pacientes-cobas.pdf'; a.click()
+        }
+      } else {
+        const a = document.createElement('a')
+        a.href = blobUrl
+        a.download = 'pacientes-cobas-' + (cur.detalhe?.hoje || 'rotina') + '.pdf'
+        a.click()
+      }
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60000)
+    } catch (err) {
+      el('intNotice').textContent = err.message
+    }
+  }
+
+  async function downloadCollector(formato, token) {
+    const cur = state
+    if (!cur?.maquinaId) return
+    try {
+      const qs = new URLSearchParams({unidade: cur.unidade, formato})
+      if (token) qs.set('token', token)
+      const blob = await api(basePath() + '/maquinas/' + cur.maquinaId + '/coletor?' + qs.toString(), undefined, true)
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(blob)
+      a.download = formato === 'bat' ? 'iniciar_coletor_cobas.bat' : 'hexxon_coletor_cobas.py'
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(a.href), 30000)
+    } catch (err) {
+      el('intNotice').textContent = err.message
+    }
+  }
+
+  async function renderTxtTab() {
+    const cur = state
+    if (!cur?.maquinaId) return
+    const host = el('intTabContent')
+    host.textContent = 'Carregando TXT bruto…'
+    try {
+      const itens = await api(basePath() + '/maquinas/' + cur.maquinaId + '/txt?unidade=' + encodeURIComponent(cur.unidade))
+      if (activeTab !== 'txt' || state !== cur) return
+      host.replaceChildren()
+      const panel = appendText(host, 'section', '')
+      panel.className = 'hx-panel'
+      const head = appendText(panel, 'div', '')
+      head.className = 'int-section-head'
+      appendText(head, 'h3', 'Rotina TXT (original do COBAS MIRA)')
+      const brutoCompleto = itens.map(i => i.conteudo).join('\n\n')
+      const acts = appendText(head, 'div', '')
+      acts.className = 'hx-group'
+      btn(acts, 'Copiar TXT', () => navigator.clipboard?.writeText(brutoCompleto)).disabled = !itens.length
+      btn(acts, 'Baixar .txt', () => {
+        const blob = new Blob([brutoCompleto], {type: 'text/plain;charset=utf-8'})
+        const a = document.createElement('a')
+        a.href = URL.createObjectURL(blob)
+        a.download = 'cobas-mira-rotina.txt'
+        a.click()
+        setTimeout(() => URL.revokeObjectURL(a.href), 30000)
+      }).disabled = !itens.length
+
+      if (!itens.length) {
+        appendText(panel, 'p', 'Nenhum TXT recebido desta máquina ainda.')
+        return
+      }
+      const pre = appendText(panel, 'pre', brutoCompleto)
+      pre.className = 'int-txt-pre'
+    } catch (err) {
+      host.textContent = err.message
+    }
+  }
+
+  async function renderHistoricoTab() {
+    const cur = state
+    if (!cur?.maquinaId) return
+    const host = el('intTabContent')
+    host.textContent = 'Carregando histórico…'
+    try {
+      const lotes = await api(basePath() + '/maquinas/' + cur.maquinaId + '/historico?unidade=' + encodeURIComponent(cur.unidade))
+      if (activeTab !== 'historico' || state !== cur) return
+      host.replaceChildren()
+      const panel = appendText(host, 'section', '')
+      panel.className = 'hx-panel'
+      appendText(panel, 'h3', 'Histórico de conferências')
+      if (!lotes.length) {
+        appendText(panel, 'p', 'Nenhuma conferência registrada no histórico ainda.')
+        return
+      }
+      const table = appendText(panel, 'table', '')
+      table.className = 'int-table'
+      const thead = appendText(table, 'thead', '')
+      const hr = appendText(thead, 'tr', '')
+      for (const h of ['Data / Hora', 'Responsável', 'CQ (PRO IN)', 'Pacientes', 'Exames', 'CQ Bioquímica', 'Ações']) {
+        appendText(hr, 'th', h)
+      }
+      const tbody = appendText(table, 'tbody', '')
+      for (const l of lotes) {
+        const tr = appendText(tbody, 'tr', '')
+        appendText(tr, 'td', fmtDateTime(l.conferidoEm))
+        appendText(tr, 'td', l.conferidoPor)
+        appendText(tr, 'td', String(l.totalCq))
+        appendText(tr, 'td', String(l.totalPacientes))
+        appendText(tr, 'td', String(l.totalExames))
+        const tdCq = appendText(tr, 'td', '')
+        const tag = appendText(tdCq, 'span', l.cqEnviados > 0 ? l.cqEnviados + ' registrado(s)' : 'Não enviado')
+        tag.className = 'hx-tag'
+        tag.dataset.state = l.cqEnviados > 0 ? 'success' : 'default'
+        const tdAct = appendText(tr, 'td', '')
+        const grp = appendText(tdAct, 'div', '')
+        grp.className = 'hx-group'
+        btn(grp, 'Ver detalhes', () => openHistoryPopup(l.id))
+        if (l.totalPacientes > 0) btn(grp, 'PDF enxuto', () => downloadPatientPdf(l.id, false), 'plain')
+      }
+    } catch (err) {
+      host.textContent = err.message
+    }
+  }
+
+  async function openHistoryPopup(loteId) {
+    const cur = state
+    if (!cur?.maquinaId) return
+    const dlg = el('intDialog')
+    el('intDialogTitle').textContent = 'Detalhes da conferência'
+    el('intDialogSub').textContent = 'Carregando…'
+    el('intDialogError').textContent = ''
+    const body = el('intDialogBody')
+    body.replaceChildren()
+    dlg.showModal()
+    try {
+      const data = await api(basePath() + '/maquinas/' + cur.maquinaId + '/historico/' + loteId + '?unidade=' + encodeURIComponent(cur.unidade))
+      const l = data.lote
+      const r = data.resumo || {}
+      el('intDialogSub').textContent = fmtDateTime(l.conferidoEm) + ' · Conferido por ' + l.conferidoPor
+
+      const topActs = appendText(body, 'div', '')
+      topActs.className = 'hx-group'
+      topActs.style.marginBottom = '12px'
+      if (l.totalPacientes > 0) {
+        btn(topActs, 'Baixar PDF enxuto (Pacientes)', () => downloadPatientPdf(l.id, false), 'primary')
+        btn(topActs, 'Imprimir enxuto', () => downloadPatientPdf(l.id, true))
+      }
+
+      const cqList = r.cq || []
+      appendText(body, 'h4', 'Controle de Qualidade · PRO IN (' + cqList.length + ')')
+      if (!cqList.length) appendText(body, 'p', 'Nenhum item de CQ neste lote.')
+      else {
+        const t = appendText(body, 'table', '')
+        t.className = 'int-table'
+        const tr0 = appendText(appendText(t, 'thead', ''), 'tr', '')
+        for (const h of ['Controle', 'Exame', 'Resultado', 'CQ Bioquímica']) appendText(tr0, 'th', h)
+        const tb = appendText(t, 'tbody', '')
+        for (const item of cqList) {
+          const tr = appendText(tb, 'tr', '')
+          appendText(tr, 'td', item.identificador || '')
+          appendText(tr, 'td', item.exame || '')
+          appendText(tr, 'td', (item.valor || '') + (item.unidade ? ' ' + item.unidade : ''))
+          appendText(tr, 'td', item.cqEnviado ? (item.cqReferencia || 'Registrado') : 'Não enviado')
+        }
+      }
+
+      const pacList = r.pacientes || []
+      appendText(body, 'h4', 'Resultados de Pacientes (' + pacList.length + ')')
+      if (!pacList.length) appendText(body, 'p', 'Nenhum paciente neste lote.')
+      else {
+        for (const p of pacList) {
+          const card = appendText(body, 'div', '')
+          card.className = 'int-pac-card'
+          appendText(card, 'strong', p.identificador || '')
+          const exLine = (p.exames || []).map(e => e.exame + ': ' + e.valor + (e.unidade ? ' ' + e.unidade : '')).join('  |  ')
+          appendText(card, 'p', exLine)
+        }
+      }
+
+      const desc = r.descartados || []
+      if (desc.length) {
+        appendText(body, 'h4', 'Duplicatas descartadas na conferência (' + desc.length + ')')
+        for (const d of desc) {
+          appendText(body, 'small', [d.tipo, d.identificador, d.exame, d.valor, d.unidade].filter(Boolean).join(' · '))
+        }
+      }
+    } catch (err) {
+      el('intDialogError').textContent = err.message
+    }
+  }
+
+  async function renderConfigTab() {
+    const cur = state
+    if (!cur?.maquinaId) return
+    if (!cur.detalhe) await refreshMachine(false)
+    const m = cur.detalhe?.maquina
+    if (!m) return
+    const host = el('intTabContent')
+    host.replaceChildren()
+
+    // 1. Configuração da Máquina e Porta Serial
+    const cfgPanel = appendText(host, 'section', '')
+    cfgPanel.className = 'hx-panel'
+    appendText(cfgPanel, 'h3', 'Configuração do interfaceamento · ' + m.modeloNome)
+    const form = appendText(cfgPanel, 'form', '')
+
+    const g1 = appendText(form, 'div', '')
+    g1.className = 'int-config-grid'
+    const fNome = makeInput(g1, 'nome', 'Nome da Máquina', m.nome, true)
+    const fLoc = makeInput(g1, 'localizacao', 'Localização da Máquina', m.localizacao, false)
+
+    const g2 = appendText(form, 'div', '')
+    g2.className = 'int-config-grid3'
+    const fPorta = makeInput(g2, 'portaSerial', 'Porta serial (COM / tty)', m.portaSerial, true)
+    const fBaud = makeSelect(g2, 'baudRate', 'Baud rate', ['1200','2400','4800','9600','19200','38400','57600','115200'], String(m.baudRate))
+    const fData = makeSelect(g2, 'dataBits', 'Data bits', ['7','8'], String(m.dataBits))
+    const fPar = makeSelect(g2, 'paridade', 'Paridade', ['EVEN','NONE','ODD'], m.paridade)
+    const fStop = makeSelect(g2, 'stopBits', 'Stop bits', ['1','2'], String(m.stopBits))
+    const fTime = makeInput(g2, 'timeoutBlocoMs', 'Timeout de bloco (ms)', String(m.timeoutBlocoMs), true, 'number')
+
+    const acts = appendText(form, 'div', '')
+    acts.className = 'hx-actions'
+    const saveBtn = appendText(acts, 'button', 'Salvar configuração')
+    saveBtn.type = 'submit'; saveBtn.className = 'hx-btn primary'
+
+    form.onsubmit = async e => {
+      e.preventDefault()
+      saveBtn.disabled = true
+      el('intNotice').textContent = ''
+      try {
+        await api(basePath() + '/maquinas/' + cur.maquinaId + '/configuracao', {
+          unidade: cur.unidade,
+          nome: fNome.value.trim(),
+          localizacao: fLoc.value.trim(),
+          portaSerial: fPorta.value.trim(),
+          baudRate: Number(fBaud.value),
+          dataBits: Number(fData.value),
+          paridade: fPar.value,
+          stopBits: Number(fStop.value),
+          timeoutBlocoMs: Number(fTime.value),
+          rotacionarToken: false
+        })
+        el('intNotice').textContent = 'Configuração salva com sucesso.'
+        await refreshMachine(false)
+        renderConfigTab()
+      } catch (err) {
+        el('intNotice').textContent = err.message
+      } finally {
+        saveBtn.disabled = false
+      }
+    }
+
+    // 2. App Coletor Local (sempre rodando no PC conectado ao COBAS MIRA)
+    const colPanel = appendText(host, 'section', '')
+    colPanel.className = 'hx-panel'
+    appendText(colPanel, 'h3', 'App Coletor Local (conexão contínua com o servidor)')
+    appendText(colPanel, 'p', 'Baixe o coletor no computador ligado ao COBAS MIRA. Ele fica rodando continuamente, envia o TXT automaticamente para a aba Rotina e reenvia caso a internet oscile.')
+    appendText(colPanel, 'small', 'Token ativo: ' + m.tokenPrefixo + (m.ultimoSinal ? ' · Último sinal: ' + fmtDateTime(m.ultimoSinal) : ''))
+
+    if (cur.tokenRecente) {
+      const tb = appendText(colPanel, 'div', '')
+      tb.className = 'int-token-box'
+      appendText(tb, 'strong', 'Novo token gerado (copie ou baixe o coletor já preenchido agora):')
+      appendText(tb, 'code', cur.tokenRecente)
+    }
+
+    const colActs = appendText(colPanel, 'div', '')
+    colActs.className = 'hx-group'
+    colActs.style.marginTop = '10px'
+    btn(colActs, 'Baixar App Coletor (.py)', () => downloadCollector('py', cur.tokenRecente), 'primary')
+    btn(colActs, 'Baixar Inicializador Windows (.bat)', () => downloadCollector('bat', cur.tokenRecente))
+    btn(colActs, 'Gerar novo token', async () => {
+      try {
+        const res = await api(basePath() + '/maquinas/' + cur.maquinaId + '/configuracao', {
+          unidade: cur.unidade, rotacionarToken: true
+        })
+        cur.tokenRecente = res.token
+        el('intNotice').textContent = 'Novo token gerado. Baixe novamente o App Coletor para atualizar.'
+        await refreshMachine(false)
+        renderConfigTab()
+      } catch (err) {
+        el('intNotice').textContent = err.message
+      }
+    })
+
+    // 3. Envio manual / teste de TXT do COBAS MIRA
+    const testPanel = appendText(host, 'section', '')
+    testPanel.className = 'hx-panel'
+    appendText(testPanel, 'h3', 'Enviar ou simular TXT do COBAS MIRA')
+    appendText(testPanel, 'p', 'Use para testar o fluxo completo (PRO IN, pacientes, duplicatas, filtro de PRO EX e erros) ou importar um arquivo .txt manualmente.')
+    const ta = appendText(testPanel, 'textarea', '')
+    ta.rows = 6
+    ta.className = 'int-manual-area'
+    ta.placeholder = 'Cole aqui o conteúdo TXT enviado pelo COBAS MIRA…'
+    const testActs = appendText(testPanel, 'div', '')
+    testActs.className = 'hx-group'
+    testActs.style.marginTop = '10px'
+    btn(testActs, 'Enviar TXT colado', async () => {
+      if (!ta.value.trim()) { el('intNotice').textContent = 'Cole o TXT antes de enviar.'; return }
+      try {
+        const r = await api(basePath() + '/maquinas/' + cur.maquinaId + '/ingestar', {
+          unidade: cur.unidade, conteudo: ta.value, simulacao: false
+        })
+        ta.value = ''
+        el('intNotice').textContent = 'TXT processado: ' + r.resultadosAceitos + ' resultado(s) válido(s) enviado(s) para a Rotina.'
+        switchTab('rotina')
+      } catch (err) { el('intNotice').textContent = err.message }
+    }, 'primary')
+    btn(testActs, 'Simular envio COBAS MIRA', () => ingestSimulation())
+  }
+
+  async function ingestSimulation() {
+    const cur = state
+    if (!cur?.maquinaId) return
+    try {
+      const r = await api(basePath() + '/maquinas/' + cur.maquinaId + '/ingestar', {
+        unidade: cur.unidade, simulacao: true
+      })
+      el('intNotice').textContent = 'Simulação recebida: ' + r.resultadosAceitos +
+        ' resultado(s) válido(s) · PRO EX e erros ignorados automaticamente.'
+      activeTab = 'rotina'
+      updateTabButtons()
+      await refreshMachine(true)
+      startPoll()
+    } catch (err) {
+      el('intNotice').textContent = err.message
+    }
+  }
+
+  function makeInput(parent, name, label, value, required, type = 'text') {
+    const l = appendText(parent, 'label', label)
+    l.className = 'hx-field'
+    const inp = appendText(l, 'input', '')
+    inp.name = name; inp.type = type; inp.required = required; inp.value = value ?? ''
+    return inp
+  }
+
+  function makeSelect(parent, name, label, options, value) {
+    const l = appendText(parent, 'label', label)
+    l.className = 'hx-field'
+    const sel = appendText(l, 'select', '')
+    sel.name = name
+    for (const o of options) sel.add(new Option(o, o))
+    sel.value = value
+    return sel
+  }
+
+  // Event wiring
+  el('intUnit').onchange = () => {
+    if (!state) return
+    state.unidade = el('intUnit').value
+    loadList()
+  }
+  el('intReload').onclick = () => loadList()
+  el('intAddMachine').onclick = () => openAddMachineModal()
+  el('intBack').onclick = () => backToList()
+  el('intMachineReload').onclick = () => {
+    if (activeTab === 'rotina') refreshMachine(true)
+    else switchTab(activeTab)
+  }
+  el('intDialogClose').onclick = () => el('intDialog').close()
+  for (const b of document.querySelectorAll('#intTabs button')) {
+    b.onclick = () => switchTab(b.dataset.intTab)
+  }
+
+  return {open, reset}
+})()

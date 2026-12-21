@@ -39,8 +39,9 @@ class Manutencao {
     record Ficha(UUID id,String nome,String codigo,LocalDate prazo,boolean encerrado,long revisao,
                  String fabricante,String modelo,String serie,String localizacao,String tipo,
                  String tecnico,LocalDate realizada,boolean anulada) {}
+    record MaquinaSugestao(UUID id,String nome,String localizacao,String modelo) {}
     record Agenda(List<RotinasLabs.Unidade> unidades,UUID unidade,LocalDate hoje,List<Ficha> itens,
-                  boolean podeCancelar) {}
+                  boolean podeCancelar,List<MaquinaSugestao> maquinasInterfaceamento) {}
     record Evento(long revisao,String acao,LocalDate prazo,LocalDate data,String nota,String autor,
                   OffsetDateTime instante,String nome,String codigo,String tipo,String tecnico,
                   String fabricante,String modelo,String serie,String localizacao,Boolean encerrado) {}
@@ -58,7 +59,14 @@ class Manutencao {
         rotinas.validarUnidade(unidades,unidade);
         var fichas=db.sql(FICHAS+" ORDER BY manutencao_anulada,encerrado,prazo,nome,id")
             .params(c.organizacaoId(),unidade).query(Ficha.class).list();
-        return new Agenda(unidades,unidade,LocalDate.now(),fichas,"administrador".equals(c.papel()));
+        var maquinas=db.sql("""
+            SELECT id,nome,localizacao,
+                   CASE modelo WHEN 'COBAS_MIRA' THEN 'COBAS MIRA' ELSE modelo END AS modelo
+            FROM labs.interfaceamento_maquina
+            WHERE organizacao_id=? AND unidade_id=? AND ativo
+            ORDER BY nome
+            """).params(c.organizacaoId(),unidade).query(MaquinaSugestao.class).list();
+        return new Agenda(unidades,unidade,LocalDate.now(),fichas,"administrador".equals(c.papel()),maquinas);
     }
 
     @GetMapping("/{id}/historico")
