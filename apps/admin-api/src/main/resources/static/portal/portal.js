@@ -98,13 +98,18 @@ async function apiStream(path, body, handlers={}, signal) {
 function changeMode(next) {
   mode = next
   const invite = next==='aceitar'
-  byId('formTitle').textContent = invite ? 'Aceitar convite' : 'Entrar no portal'
+  const recover = next==='recuperar'
+  byId('formTitle').textContent = invite ? 'Aceitar convite' : recover ? 'Recuperar senha' : 'Entrar no portal'
   byId('formHint').textContent = invite
     ? 'Informe o código recebido. Crie uma senha de 15 a 128 caracteres ou use a senha da sua conta do portal.'
-    : 'Use o e-mail do seu vínculo profissional.'
-  byId('codeLabel').hidden = byId('code').disabled = !invite
-  byId('submit').textContent = invite ? 'Aceitar e entrar' : 'Entrar'
+    : recover
+      ? 'Informe o código de recuperação emitido pela administração e crie uma nova senha de 15 a 128 caracteres.'
+      : 'Use o e-mail do seu vínculo profissional.'
+  byId('codeLabel').hidden = byId('code').disabled = !(invite || recover)
+  if (byId('codeText')) byId('codeText').textContent = recover ? 'Código de recuperação' : 'Código do convite'
+  byId('submit').textContent = invite ? 'Aceitar e entrar' : recover ? 'Redefinir senha e entrar' : 'Entrar'
   byId('toggle').textContent = invite ? 'Voltar ao login' : 'Aceitar convite'
+  if (byId('recoverToggle')) byId('recoverToggle').textContent = recover ? 'Voltar ao login' : 'Recuperar senha'
   byId('error').textContent = ''
 }
 
@@ -292,7 +297,8 @@ function fail(err) {
 
 function labsPath() { return 'contextos/'+byId('context').value+'/produtos/labs/' }
 
-byId('toggle').onclick = () => changeMode(mode==='login'?'aceitar':'login')
+byId('toggle').onclick = () => changeMode(mode==='aceitar'?'login':'aceitar')
+if (byId('recoverToggle')) byId('recoverToggle').onclick = () => changeMode(mode==='recuperar'?'login':'recuperar')
 byId('loginForm').onsubmit = async e => {
   e.preventDefault()
   byId('submit').disabled = true
@@ -301,6 +307,10 @@ byId('loginForm').onsubmit = async e => {
   try {
     if (mode==='aceitar') {
       await api('aceitar',{email, senha, codigo:byId('code').value.trim()})
+      byId('code').value=''
+      changeMode('login')
+    } else if (mode==='recuperar') {
+      await api('recuperar',{email, senha, codigo:byId('code').value.trim()})
       byId('code').value=''
       changeMode('login')
     }

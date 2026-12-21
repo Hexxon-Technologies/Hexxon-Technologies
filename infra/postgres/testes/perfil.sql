@@ -23,7 +23,8 @@ GRANT UPDATE (tipo,criacao_centavos,manutencao_centavos,manutencao_ativa) ON adm
 GRANT UPDATE (permitido) ON admin.permissao_organizacao TO hx_cadastro;
 GRANT SELECT, INSERT ON admin.operador,admin.historico_acesso TO hx_cadastro;
 GRANT UPDATE (perfil,ativo,senha_hash,temporaria_ate,versao) ON admin.operador TO hx_cadastro;
-GRANT SELECT, INSERT ON admin.conta_cliente TO hx_cadastro;
+GRANT SELECT, INSERT, UPDATE (senha_hash, versao) ON admin.conta_cliente TO hx_cadastro;
+GRANT SELECT, INSERT, UPDATE, DELETE ON admin.recuperacao_cliente TO hx_cadastro;
 GRANT SELECT, INSERT, DELETE ON admin.convite_cliente TO hx_cadastro;
 GRANT UPDATE (resumo,expira_em) ON admin.convite_cliente TO hx_cadastro;
 GRANT UPDATE (portal_aceito_em) ON admin.vinculo TO hx_cadastro;

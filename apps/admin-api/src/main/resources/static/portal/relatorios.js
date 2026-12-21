@@ -26,11 +26,15 @@ const relatorios=(()=>{
     input.name=name
     input.required=required
     if (type==='select') {
-      for (const opt of extra.options||[]) input.add(new Option(opt,opt))
+      for (const opt of extra.options||[]) {
+        if (Array.isArray(opt)) input.add(new Option(opt[1],opt[0]))
+        else input.add(new Option(opt,opt))
+      }
     } else {
       input.type=type
       if (extra.max) input.maxLength=extra.max
       if (extra.placeholder) input.placeholder=extra.placeholder
+      if (extra.list) input.setAttribute('list',extra.list)
       if (type==='password') input.autocomplete='current-password'
     }
     if (type!=='file') input.value=value??''
@@ -49,6 +53,7 @@ const relatorios=(()=>{
       el(id)?.replaceChildren()
     if (el('repVerifyHash')) el('repVerifyHash').value=''
     if (el('repSearch')) el('repSearch').value=''
+    if (el('repFilterModel')) el('repFilterModel').value=''
     if (el('repFilterState')) el('repFilterState').value=''
     if (el('repFilterTag')) el('repFilterTag').value=''
   }
@@ -69,17 +74,27 @@ const relatorios=(()=>{
   }
 
   async function load(unit,notice='') {
-    const state={unit:unit||el('repUnit').value||null,modelos:[],documentos:[],task:null}
+    const state={unit:unit||el('repUnit').value||null,modelos:[],documentos:[],equipamentos:[],task:null}
     session=state
     el('repNotice').textContent='Carregando…'
     try {
-      const data=await api(apiBase()+'painel'+(state.unit?'?unidade='+state.unit:''))
+      const qs=state.unit?'?unidade='+state.unit:''
+      const [data,sug]=await Promise.all([
+        api(apiBase()+'painel'+qs),
+        api(apiBase()+'sugestoes-equipamentos'+qs).catch(()=>({equipamentos:[]}))
+      ])
       if (state!==session) return
-      Object.assign(state,data)
+      Object.assign(state,data,{equipamentos:sug?.equipamentos||[]})
       const sel=el('repUnit')
       sel.replaceChildren(...data.unidades.map(u=>new Option(u.nome,u.id)))
       sel.value=data.unidade
       sel.parentElement.hidden=data.unidades.length===1
+      const fm=el('repFilterModel')
+      if (fm) {
+        const prev=fm.value
+        fm.replaceChildren(new Option('Todos',''),...data.modelos.map(m=>new Option(m.titulo,m.codigo)))
+        fm.value=data.modelos.some(m=>m.codigo===prev)?prev:''
+      }
       renderCatalog(state)
       renderArchive(state)
       el('repNotice').textContent=notice
@@ -110,9 +125,11 @@ const relatorios=(()=>{
     const host=el('repList')
     host.replaceChildren()
     const query=normalized(el('repSearch').value.trim())
+    const fModel=el('repFilterModel')?.value || ''
     const fState=el('repFilterState').value
     const fTag=el('repFilterTag').value
     const rows=state.documentos.filter(d=>
+      (!fModel || d.modelo===fModel) &&
       (!fState || d.estado===fState) &&
       (!fTag || d.etiqueta===fTag) &&
       normalized([d.titulo,d.etiqueta,d.estado,d.autor,d.resumo].join(' ')).includes(query)
@@ -186,6 +203,21 @@ const relatorios=(()=>{
       pair.className='rep-pair'
       field(pair,'inicio','Data inicial','date',firstDay,true)
       field(pair,'fim','Data final','date',state.hoje,true)
+      if (item.codigo==='cq_operacional' || item.codigo==='westgard_pos') {
+        const pairF=appendText(fields,'div','')
+        pairF.className='rep-pair'
+        const areaOpts=[['','Todas as áreas'],...Object.entries(typeof cqAreas!=='undefined'?cqAreas:{bioquimica:'Bioquímica',coagulacao:'Coagulação',hematologia:'Hematologia',imunologia:'Imunologia',parasitologia:'Parasitologia',microbiologia:'Microbiologia',uroanalise:'Uroanálise'})]
+        field(pairF,'area','Área de CQ (opcional)','select','',false,{options:areaOpts})
+        field(pairF,'equipamento','Equipamento (opcional)','text','',false,{max:120,placeholder:'Ex.: COBAS MIRA',list:'repEquipList'})
+        const dl=document.createElement('datalist')
+        dl.id='repEquipList'
+        for (const eq of (state.equipamentos||[])) {
+          const op=document.createElement('option')
+          op.value=eq
+          dl.append(op)
+        }
+        fields.append(dl)
+      }
       if (mode==='emitir') {
         field(fields,'etiqueta','Etiqueta','select','Mensal',true,{options:etiquetas})
         appendText(fields,'small','A emissão oficial calcula e grava o SHA-256 do PDF. Relatórios assinados não podem ser cancelados.')
@@ -291,6 +323,7 @@ const relatorios=(()=>{
     el('repSearch').oninput=el('repFilterState').onchange=el('repFilterTag').onchange=()=>{
       if (session) renderArchive(session)
     }
+    if (el('repFilterModel')) el('repFilterModel').onchange=()=>{ if (session) renderArchive(session) }
     el('repVerifyBtn').onclick=()=>{ if (session) verifyHash(session,el('repVerifyHash').value) }
     el('repVerifyFile').onchange=async e=>{
       const file=e.target.files?.[0]
@@ -320,7 +353,7 @@ const relatorios=(()=>{
       try {
         if (mode==='previa') {
           const blob=await api(apiBase()+'previa',{unidade:state.unidade,modelo:item.codigo,
-            inicio:val('inicio'),fim:val('fim')},true)
+            inicio:val('inicio'),fim:val('fim'),area:val('area')||null,equipamento:val('equipamento')||null},true)
           if (state!==session) return
           const link=document.createElement('a')
           link.href=URL.createObjectURL(blob)
@@ -331,7 +364,8 @@ const relatorios=(()=>{
           el('repNotice').textContent='Prévia gerada sem arquivar.'
         } else if (mode==='emitir') {
           await api(apiBase()+'emitir',{unidade:state.unidade,modelo:item.codigo,
-            inicio:val('inicio'),fim:val('fim'),etiqueta:val('etiqueta')})
+            inicio:val('inicio'),fim:val('fim'),etiqueta:val('etiqueta'),
+            area:val('area')||null,equipamento:val('equipamento')||null})
           if (state!==session) return
           dialog.close()
           setTab('acervo')

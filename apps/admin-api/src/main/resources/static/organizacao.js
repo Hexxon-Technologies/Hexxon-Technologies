@@ -554,6 +554,13 @@ function renderOrgFuncionarios(panel) {
         invite.setAttribute('aria-label', 'Gerar convite de ' + f.nome)
         invite.onclick = () => orgIssueInvite(o, f, invite)
       }
+      if (f.ativo && f.acessoPortal && f.convite === 'aceito' &&
+          f.identidade.includes('@') && (!f.unidadeId || o.unidades.some(u=>u.id===f.unidadeId && u.ativa))) {
+        const rec = text(actions, 'button', 'Recuperar senha')
+        rec.type = 'button'
+        rec.setAttribute('aria-label', 'Recuperar senha de ' + f.nome)
+        rec.onclick = () => orgIssueRecovery(o, f, rec)
+      }
     } else {
       text(row, 'span', '')
     }
@@ -571,6 +578,19 @@ async function orgIssueInvite(org, f, button) {
     const invite = await api(`empresas/${org.id}/funcionarios/${f.vinculoId}/convite`,{revisao:org.revisao})
     byId('inviteCode').textContent = invite.codigo
     byId('inviteDetails').textContent = f.identidade + ' · ' + new Date(invite.expiraEm).toLocaleString('pt-BR')
+    inviteDialog.showModal()
+    await loadOrganization(org.id)
+  } catch (err) { orgSetError(err) }
+  finally { button.disabled=false }
+}
+
+async function orgIssueRecovery(org, f, button) {
+  button.disabled = true
+  orgResetMessages()
+  try {
+    const rec = await api(`empresas/${org.id}/funcionarios/${f.vinculoId}/recuperacao`,{revisao:org.revisao})
+    byId('inviteCode').textContent = rec.codigo
+    byId('inviteDetails').textContent = 'Recuperação de senha · ' + f.identidade + ' · expira em ' + new Date(rec.expiraEm).toLocaleString('pt-BR')
     inviteDialog.showModal()
     await loadOrganization(org.id)
   } catch (err) { orgSetError(err) }

@@ -50,10 +50,11 @@
       <h2 id="formTitle">Entrar no portal</h2>
       <p id="formHint">Use o e-mail do seu vínculo profissional.</p>
       <label>E-mail<input id="email" type="email" required maxlength="254" autocomplete="username"></label>
-      <label id="codeLabel" hidden>Código do convite<input id="code" autocomplete="off" spellcheck="false" maxlength="32" disabled required></label>
+      <label id="codeLabel" hidden><span id="codeText">Código do convite</span><input id="code" autocomplete="off" spellcheck="false" maxlength="32" disabled required></label>
       <label>Senha<input id="password" type="password" required maxlength="128" autocomplete="current-password"></label>
       <button type="submit" class="primary" id="submit">Entrar</button>
       <button type="button" id="toggle">Aceitar convite</button>
+      <button type="button" id="recoverToggle">Recuperar senha</button>
     </form>
   </main>
   <div id="workspace" hidden>
@@ -197,6 +198,7 @@
                   <div id="stockTools" hidden>
                     <label><input type="checkbox" id="stockGroup"> Agrupar por reagente</label>
                     <small id="stockCount" role="status"></small>
+                    <button id="stockPdf" type="button" disabled>Relatório PDF</button>
                     <button id="stockCsv" disabled>Exportar CSV</button>
                   </div>
                 </div>
@@ -310,6 +312,7 @@
                   </div>
                   <div class="rep-filters">
                     <label>Buscar<input id="repSearch" type="search" maxlength="100" placeholder="Título, responsável, etiqueta ou SHA-256"></label>
+                    <label>Modelo<select id="repFilterModel"><option value="">Todos</option></select></label>
                     <label>Situação<select id="repFilterState">
                       <option value="">Todas</option>
                       <option value="Pendente">Pendentes</option>

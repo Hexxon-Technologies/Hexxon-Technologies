@@ -201,6 +201,82 @@ const institucional=(()=>{
         nativeFailure(err,errBox)
       }
     }
+
+    // ACC-01: Segurança da conta (troca de senha própria e encerramento de outras sessões).
+    const sec=appendText(box,'div','')
+    sec.className='inst-dests'
+    sec.id='accountSecurity'
+    appendText(sec,'h3','Segurança da conta')
+    appendText(sec,'p','Altere sua senha ou encerre sessões ativas em outros navegadores e dispositivos.')
+    const secNotice=appendText(sec,'p','')
+    secNotice.id='secNotice'
+    secNotice.setAttribute('role','status')
+    const secErr=appendText(sec,'p','')
+    secErr.id='secError'
+    secErr.setAttribute('role','alert')
+
+    const pwdForm=appendText(sec,'form','')
+    pwdForm.id='portalPwdForm'
+    const pg=appendText(pwdForm,'div','')
+    pg.className='inst-grid'
+    const fAtual=addField(pg,'Senha atual','atual','',128,true,{type:'password',placeholder:'Sua senha atual'})
+    fAtual.required=true
+    fAtual.autocomplete='current-password'
+    const fNova=addField(pg,'Nova senha (15 a 128 caracteres)','nova','',128,true,{type:'password',placeholder:'Mínimo 15 caracteres'})
+    fNova.required=true
+    fNova.autocomplete='new-password'
+    const fConf=addField(pg,'Confirmar nova senha','confirmar','',128,true,{type:'password',placeholder:'Repita a nova senha'})
+    fConf.required=true
+    fConf.autocomplete='new-password'
+
+    const secActions=appendText(pwdForm,'div','')
+    secActions.className='hx-group inst-actions'
+    const pwdBtn=appendText(secActions,'button','Alterar minha senha')
+    pwdBtn.type='submit'
+    pwdBtn.className='hx-btn primary'
+    pwdBtn.id='portalPwdSave'
+    const revBtn=appendText(secActions,'button','Encerrar outras sessões')
+    revBtn.type='button'
+    revBtn.className='hx-btn'
+    revBtn.id='portalRevokeSessions'
+
+    pwdForm.onsubmit=async e=>{
+      e.preventDefault()
+      if (state!==session) return
+      secErr.textContent=''
+      secNotice.textContent=''
+      if (fNova.value!==fConf.value) {
+        secErr.textContent='A confirmação da nova senha não coincide.'
+        return
+      }
+      pwdBtn.disabled=true
+      try {
+        await api('contextos/'+byId('context').value+'/senha',{atual:fAtual.value,nova:fNova.value})
+        if (state!==session) return
+        fAtual.value=fNova.value=fConf.value=''
+        secNotice.textContent='Senha atualizada. Outras sessões ativas foram encerradas.'
+      } catch (err) {
+        if (state===session) nativeFailure(err,secErr)
+      } finally {
+        if (state===session) pwdBtn.disabled=false
+      }
+    }
+
+    revBtn.onclick=async()=>{
+      if (state!==session) return
+      secErr.textContent=''
+      secNotice.textContent=''
+      revBtn.disabled=true
+      try {
+        await api('contextos/'+byId('context').value+'/revogar-sessoes',{})
+        if (state!==session) return
+        secNotice.textContent='Todas as outras sessões desta conta foram encerradas.'
+      } catch (err) {
+        if (state===session) nativeFailure(err,secErr)
+      } finally {
+        if (state===session) revBtn.disabled=false
+      }
+    }
   }
 
   return {open,reset}

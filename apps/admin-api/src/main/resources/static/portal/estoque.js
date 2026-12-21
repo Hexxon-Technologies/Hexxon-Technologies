@@ -40,6 +40,8 @@ const estoque=(()=>{
     elNative('stockCount').textContent=''
     elNative('stockCsv').disabled=true
     elNative('stockCsv').onclick=null
+    const pdfBtn=elNative('stockPdf')
+    if (pdfBtn) { pdfBtn.disabled=true; pdfBtn.onclick=null }
   }
 
   function clearFilters() {
@@ -145,6 +147,28 @@ const estoque=(()=>{
     const csv=elNative('stockCsv')
     csv.disabled=!rows.length
     csv.onclick=()=>exportar(rows,hoje)
+    const pdfBtn=elNative('stockPdf')
+    if (pdfBtn) {
+      pdfBtn.disabled=!itens.length
+      pdfBtn.onclick=async()=>{
+        pdfBtn.disabled=true
+        try {
+          const blob=await api(labsPath()+'relatorios/previa',{
+            unidade:state.unidade,modelo:'reagentes_rastreabilidade',
+            inicio:hoje.slice(0,8)+'01',fim:hoje
+          },true)
+          const link=document.createElement('a')
+          link.href=URL.createObjectURL(blob)
+          link.download='reagentes-'+hoje+'.pdf'
+          link.click()
+          setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+        } catch (err) {
+          nativeFailure(err,elNative('nativeNotice'))
+        } finally {
+          if (pdfBtn.isConnected) pdfBtn.disabled=!itens.length
+        }
+      }
+    }
     if (!rows.length) {
       appendText(list,'p',itens.length?'Nenhum registro corresponde aos filtros.':'Nenhum registro nesta unidade.')
       if (itens.length) button(list,'Ver todos os lotes',()=>{clearFilters();filter.value='all';render(state)},'lab-link')

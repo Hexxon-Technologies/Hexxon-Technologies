@@ -1,11 +1,14 @@
 package br.com.hexxon.admin;
 
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.*;
@@ -34,8 +37,19 @@ class PortalRotas {
     }
 
     record Aceite(String email, String codigo, String senha) {}
+    record TrocaSenha(String atual, String nova) {
+        @Override public String toString() { return "Troca de senha do portal"; }
+    }
     record Revisao(Long revisao) {}
     record Sessao(String csrf, String email, boolean ficticio) {}
+
+    private static void atualizarSessao(HttpServletRequest req, PortalCliente.Conta novaConta) {
+        var ctx = SecurityContextHolder.createEmptyContext();
+        ctx.setAuthentication(new UsernamePasswordAuthenticationToken(novaConta, null, novaConta.getAuthorities()));
+        SecurityContextHolder.setContext(ctx);
+        var sessao = req.getSession(false);
+        if (sessao != null) sessao.setAttribute("HEXXON_PORTAL_CONTEXT", ctx);
+    }
 
     @GetMapping("/portal/api/sessao")
     Sessao sessao(@AuthenticationPrincipal PortalCliente.Conta conta,CsrfToken csrf) {
@@ -49,10 +63,37 @@ class PortalRotas {
         return portal.emitir(org,vinculo,revisao.revisao(),conta);
     }
 
+    @PostMapping("/api/empresas/{org}/funcionarios/{vinculo}/recuperacao")
+    @ResponseStatus(HttpStatus.CREATED)
+    PortalCliente.Convite emitirRecuperacao(@PathVariable UUID org, @PathVariable UUID vinculo,
+                                            @RequestBody Revisao revisao, @AuthenticationPrincipal Seguranca.Conta conta) {
+        return portal.emitirRecuperacao(org,vinculo,revisao.revisao(),conta);
+    }
+
     @PostMapping("/portal/api/aceitar")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void aceitar(@RequestBody Aceite aceite) {
         portal.aceitar(aceite.email(),aceite.codigo(),aceite.senha());
+    }
+
+    @PostMapping("/portal/api/recuperar")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void recuperar(@RequestBody Aceite aceite) {
+        portal.recuperar(aceite.email(),aceite.codigo(),aceite.senha());
+    }
+
+    @PostMapping("/portal/api/contextos/{vinculo}/senha")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void trocarSenha(@AuthenticationPrincipal PortalCliente.Conta conta, @PathVariable UUID vinculo,
+                     @RequestBody TrocaSenha dados, HttpServletRequest req) {
+        atualizarSessao(req, portal.trocarSenha(conta, vinculo, dados.atual(), dados.nova()));
+    }
+
+    @PostMapping("/portal/api/contextos/{vinculo}/revogar-sessoes")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void revogarSessoes(@AuthenticationPrincipal PortalCliente.Conta conta, @PathVariable UUID vinculo,
+                        HttpServletRequest req) {
+        atualizarSessao(req, portal.revogarSessoes(conta, vinculo));
     }
 
     @GetMapping("/portal/api/contextos")

@@ -36,9 +36,11 @@ class PortalCliente {
 
     static final class Conta extends User {
         final UUID pessoa;
-        Conta(UUID pessoa, String email, String hash) {
+        final int versao;
+        Conta(UUID pessoa, String email, String hash, int versao) {
             super(email, hash, List.of(new SimpleGrantedAuthority("CLIENTE")));
             this.pessoa = pessoa;
+            this.versao = versao;
         }
     }
 
@@ -162,12 +164,112 @@ class PortalCliente {
         gestao.concluir(v.organizacaoId(),v.email(),"Aceitou convite do portal");
     }
 
+    private static void validarSenha(String senha) {
+        if (senha == null || senha.length()>256 || senha.isBlank()
+                || senha.codePointCount(0,senha.length())<15 || senha.codePointCount(0,senha.length())>128)
+            throw falha(HttpStatus.BAD_REQUEST,"Use uma senha de 15 a 128 caracteres.");
+    }
+
+    @Transactional
+    public Convite emitirRecuperacao(UUID org, UUID id, Long revisao, Seguranca.Conta operador) {
+        var autor = gestao.autorizar(operador);
+        gestao.travarRevisao(org,revisao);
+        var v = vinculo(org,id);
+        if (!v.ativo() || !v.unidadeAtiva() || !"aceito".equals(v.convite()) || v.portalAceitoEm()==null
+                || !v.email().matches("[^\\s@]+@[^\\s@]+\\.[^\\s@]+")) {
+            throw falha(HttpStatus.BAD_REQUEST,"A recuperação exige vínculo ativo com acesso ao portal já aceito.");
+        }
+        db.sql("SELECT id FROM admin.pessoa WHERE id=? FOR UPDATE").param(v.pessoaId()).query(UUID.class).single();
+        if (!db.sql("SELECT EXISTS(SELECT FROM admin.conta_cliente WHERE pessoa_id=?)")
+                .param(v.pessoaId()).query(Boolean.class).single()) {
+            throw falha(HttpStatus.CONFLICT,"Esta conta ainda não concluiu o primeiro acesso ao portal.");
+        }
+        byte[] bytes = new byte[24];
+        random.nextBytes(bytes);
+        var codigo = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        var expira = db.sql("""
+            INSERT INTO admin.recuperacao_cliente(pessoa_id,resumo,expira_em)
+            VALUES (?,?,now()+interval '2 hours')
+            ON CONFLICT(pessoa_id) DO UPDATE SET resumo=excluded.resumo,expira_em=excluded.expira_em
+            RETURNING expira_em
+            """).params(v.pessoaId(),resumo(codigo)).query(OffsetDateTime.class).single();
+        db.sql("UPDATE admin.conta_cliente SET versao=versao+1 WHERE pessoa_id=?").param(v.pessoaId()).update();
+        gestao.concluir(org,autor,"Gerou código de recuperação do portal · " + v.email());
+        return new Convite(codigo,expira,revisao+1);
+    }
+
+    @Transactional
+    public void recuperar(String email, String codigo, String novaSenha) {
+        if (email == null || email.length()>254 || codigo == null || !codigo.matches("[A-Za-z0-9_-]{32}"))
+            throw falha(HttpStatus.BAD_REQUEST,"Confira o e-mail, o código de recuperação e a nova senha.");
+        validarSenha(novaSenha);
+        String emailNorm = email.strip().toLowerCase(Locale.ROOT);
+        String digest = resumo(codigo);
+        var erro = falha(HttpStatus.FORBIDDEN,"Confira o e-mail e a validade do código de recuperação.");
+        var pessoaId = db.sql("""
+            SELECT r.pessoa_id FROM admin.recuperacao_cliente r
+            JOIN admin.pessoa p ON p.id=r.pessoa_id
+            WHERE r.resumo=? AND r.expira_em>clock_timestamp() AND p.identidade=?
+            """).params(digest,emailNorm).query(UUID.class).optional().orElseThrow(() -> erro);
+        db.sql("SELECT id FROM admin.pessoa WHERE id=? FOR UPDATE").param(pessoaId).query(UUID.class).single();
+        int consumido = db.sql("""
+            DELETE FROM admin.recuperacao_cliente WHERE pessoa_id=? AND resumo=? AND expira_em>clock_timestamp()
+            """).params(pessoaId,digest).update();
+        if (consumido!=1) throw erro;
+        var orgs = db.sql("""
+            SELECT DISTINCT v.organizacao_id FROM admin.vinculo v
+            LEFT JOIN admin.unidade u ON u.id=v.unidade_id
+            WHERE v.pessoa_id=? AND v.ativo AND v.convite='aceito' AND v.portal_aceito_em IS NOT NULL
+              AND (v.unidade_id IS NULL OR u.ativa)
+            """).param(pessoaId).query(UUID.class).list();
+        if (orgs.isEmpty()) throw erro;
+        db.sql("UPDATE admin.conta_cliente SET senha_hash=?, versao=versao+1 WHERE pessoa_id=?")
+            .params(encoder.encode(novaSenha),pessoaId).update();
+        for (UUID orgId : orgs) gestao.concluir(orgId,emailNorm,"Redefiniu senha do portal via código de recuperação");
+    }
+
+    @Transactional
+    public Conta trocarSenha(Conta conta, UUID vinculo, String atual, String nova) {
+        var c = exigirContexto(conta,vinculo);
+        if (atual == null || atual.isBlank() || atual.length()>256)
+            throw falha(HttpStatus.BAD_REQUEST,"Informe sua senha atual.");
+        validarSenha(nova);
+        db.sql("SELECT id FROM admin.pessoa WHERE id=? FOR UPDATE").param(conta.pessoa).query(UUID.class).single();
+        record Dados(String senhaHash, int versao) {}
+        var dados = db.sql("SELECT senha_hash, versao FROM admin.conta_cliente WHERE pessoa_id=?")
+            .param(conta.pessoa).query(Dados.class).single();
+        if (!encoder.matches(atual,dados.senhaHash()))
+            throw falha(HttpStatus.FORBIDDEN,"Senha atual incorreta.");
+        if (encoder.matches(nova,dados.senhaHash()))
+            throw falha(HttpStatus.BAD_REQUEST,"Escolha uma nova senha diferente da atual.");
+        String novoHash = encoder.encode(nova);
+        int novaVersao = db.sql("""
+            UPDATE admin.conta_cliente SET senha_hash=?, versao=versao+1 WHERE pessoa_id=? RETURNING versao
+            """).params(novoHash,conta.pessoa).query(Integer.class).single();
+        db.sql("DELETE FROM admin.recuperacao_cliente WHERE pessoa_id=?").param(conta.pessoa).update();
+        gestao.concluir(c.organizacaoId(),conta.getUsername(),"Alterou a própria senha do portal");
+        return new Conta(conta.pessoa,conta.getUsername(),novoHash,novaVersao);
+    }
+
+    @Transactional
+    public Conta revogarSessoes(Conta conta, UUID vinculo) {
+        var c = exigirContexto(conta,vinculo);
+        db.sql("SELECT id FROM admin.pessoa WHERE id=? FOR UPDATE").param(conta.pessoa).query(UUID.class).single();
+        record Dados(String senhaHash, int versao) {}
+        var dados = db.sql("""
+            UPDATE admin.conta_cliente SET versao=versao+1 WHERE pessoa_id=? RETURNING senha_hash, versao
+            """).param(conta.pessoa).query(Dados.class).single();
+        gestao.concluir(c.organizacaoId(),conta.getUsername(),"Encerrou outras sessões do portal");
+        return new Conta(conta.pessoa,conta.getUsername(),dados.senhaHash(),dados.versao());
+    }
+
     Conta autenticar(String email) {
         return db.sql("""
-            SELECT p.id, p.identidade, c.senha_hash FROM admin.conta_cliente c JOIN admin.pessoa p ON p.id=c.pessoa_id
+            SELECT p.id, p.identidade, c.senha_hash, c.versao FROM admin.conta_cliente c JOIN admin.pessoa p ON p.id=c.pessoa_id
             WHERE p.identidade=?
             """).param(email.strip().toLowerCase(Locale.ROOT))
-            .query((r,i) -> new Conta(r.getObject("id",UUID.class),r.getString("identidade"),r.getString("senha_hash")))
+            .query((r,i) -> new Conta(r.getObject("id",UUID.class),r.getString("identidade"),
+                r.getString("senha_hash"),r.getInt("versao")))
             .optional().filter(c -> !contextos(c).isEmpty())
             .orElseThrow(() -> new UsernameNotFoundException("Acesso inválido"));
     }

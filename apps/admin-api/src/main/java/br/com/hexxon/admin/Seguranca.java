@@ -101,7 +101,7 @@ class Seguranca {
                 erro(res,403,"Use o endereço autorizado do painel.");
                 return;
             }
-            if (req.getMethod().equals("POST") && List.of("/api/login","/api/iniciar","/portal/api/login","/portal/api/aceitar")
+            if (req.getMethod().equals("POST") && List.of("/api/login","/api/iniciar","/portal/api/login","/portal/api/aceitar","/portal/api/recuperar")
                     .contains(req.getServletPath()) && !permitir()) {
                 erro(res,429,"Muitas tentativas. Aguarde um minuto.");
                 return;
@@ -117,6 +117,26 @@ class Seguranca {
                     if (req.getSession(false)!=null) req.getSession(false).invalidate();
                     erro(res,401,"Acesso alterado. Entre novamente.");
                     return;
+                }
+            }
+            if (auth!=null && auth.getPrincipal() instanceof PortalCliente.Conta pc && req.getServletPath().startsWith("/portal/api/")) {
+                boolean vigente=db.sql("""
+                    SELECT EXISTS (
+                        SELECT FROM admin.conta_cliente c
+                        JOIN admin.vinculo v ON v.pessoa_id=c.pessoa_id
+                        LEFT JOIN admin.unidade u ON u.id=v.unidade_id
+                        WHERE c.pessoa_id=? AND c.versao=? AND v.ativo AND v.convite='aceito'
+                          AND v.portal_aceito_em IS NOT NULL AND (v.unidade_id IS NULL OR u.ativa)
+                    )
+                    """).params(pc.pessoa,pc.versao).query(Boolean.class).single();
+                if (!vigente) {
+                    SecurityContextHolder.clearContext();
+                    var s=req.getSession(false);
+                    if (s!=null) s.removeAttribute("HEXXON_PORTAL_CONTEXT");
+                    if (!"/portal/api/sessao".equals(req.getServletPath())) {
+                        erro(res,401,"Acesso alterado. Entre novamente.");
+                        return;
+                    }
                 }
             }
             chain.doFilter(req,res);

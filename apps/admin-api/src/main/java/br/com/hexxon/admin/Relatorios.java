@@ -59,7 +59,8 @@ class Relatorios {
                      List<Evento> eventos) {}
     record Painel(List<RotinasLabs.Unidade> unidades,UUID unidade,LocalDate hoje,List<Modelo> modelos,
                   List<Documento> documentos,boolean podeAssinar,boolean podeCancelar,String declaracao) {}
-    record PedidoGeracao(UUID unidade,String modelo,LocalDate inicio,LocalDate fim,String etiqueta) {}
+    record PedidoGeracao(UUID unidade,String modelo,LocalDate inicio,LocalDate fim,String etiqueta,
+                         String area,String equipamento) {}
     record PedidoAcao(UUID unidade,UUID id,int revisao,String resumo,String acao,String detalhe,
                       String registroProfissional,boolean confirmar,String senha) {
         @Override public String toString() { return "Ação em relatório V2"; }
@@ -85,9 +86,12 @@ class Relatorios {
         var lista=new ArrayList<Modelo>();
         lista.add(new Modelo("consolidado","Consolidado Multissetor",
             "Resumo integrado de todas as rotinas habilitadas na unidade no período.","Gestão"));
-        if (modulos.contains("controle_qualidade"))
+        if (modulos.contains("controle_qualidade")) {
+            lista.add(new Modelo("cq_operacional","Operacional de Controle de Qualidade",
+                "Estatísticas por referência (média, DP, CV%, conformidade), medições e filtro por área/equipamento.","Qualidade"));
             lista.add(new Modelo("westgard_pos","Westgard e Pré/Pós-Calibração",
                 "Sinais de Westgard, pós-calibrações pendentes e resoluções com CV.","Qualidade"));
+        }
         if (modulos.contains("estoque_reagentes"))
             lista.add(new Modelo("reagentes_rastreabilidade","Estoque e Rastreabilidade de Reagentes",
                 "Saldos fechados e em uso, alertas de validade, pendências e vínculos com CQ.","Estoque"));
@@ -179,6 +183,51 @@ class Relatorios {
             "Informe um período válido (data inicial até data final).");
     }
 
+    @GetMapping("/sugestoes-equipamentos")
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public Map<String,List<String>> sugestoesEquipamentos(@AuthenticationPrincipal Conta conta,@PathVariable UUID vinculo,
+                                                          @RequestParam(required=false) UUID unidade) {
+        var area=areaAutorizada(conta,vinculo);
+        var c=area.contexto();
+        UUID u=resolverUnidade(c,unidade);
+        var nomes=new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+        if (area.modulosLabs().contains("controle_qualidade")) {
+            nomes.addAll(db.sql("""
+                SELECT DISTINCT btrim(equipamento) FROM labs.cq_referencia
+                WHERE organizacao_id=? AND unidade_id=? AND btrim(coalesce(equipamento,''))<>''
+                """).params(c.organizacaoId(),u).query(String.class).list());
+        }
+        if (area.modulosLabs().contains("manutencao_temperaturas")) {
+            nomes.addAll(db.sql("""
+                SELECT DISTINCT btrim(nome) FROM labs.registro
+                WHERE organizacao_id=? AND unidade_id=? AND rotina='equipamentos'
+                  AND NOT manutencao_anulada AND btrim(coalesce(nome,''))<>''
+                """).params(c.organizacaoId(),u).query(String.class).list());
+            nomes.addAll(db.sql("""
+                SELECT DISTINCT btrim(codigo) FROM labs.registro
+                WHERE organizacao_id=? AND unidade_id=? AND rotina='equipamentos'
+                  AND NOT manutencao_anulada AND btrim(coalesce(codigo,''))<>''
+                """).params(c.organizacaoId(),u).query(String.class).list());
+            nomes.addAll(db.sql("""
+                SELECT DISTINCT btrim(nome) FROM labs.temperatura_ponto
+                WHERE organizacao_id=? AND unidade_id=? AND ativo AND btrim(coalesce(nome,''))<>''
+                """).params(c.organizacaoId(),u).query(String.class).list());
+        }
+        return Map.of("equipamentos",List.copyOf(nomes));
+    }
+
+    private String normalizarArea(String area) {
+        if (area==null || area.isBlank()) return null;
+        String limpa=area.strip().toLowerCase(Locale.ROOT);
+        exigir(Qualidade.AREAS.contains(limpa),"Área de CQ inválida.");
+        return limpa;
+    }
+
+    private String normalizarEquipamento(String equipamento) {
+        if (equipamento==null || equipamento.isBlank()) return null;
+        return texto(equipamento,120);
+    }
+
     @PostMapping("/previa")
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public ResponseEntity<byte[]> previa(@AuthenticationPrincipal Conta conta,@PathVariable UUID vinculo,
@@ -188,8 +237,10 @@ class Relatorios {
         UUID u=resolverUnidade(c,p.unidade());
         var modelo=validarModelo(area.modulosLabs(),p.modelo());
         validarPeriodo(p.inicio(),p.fim());
+        String filtroArea=normalizarArea(p.area());
+        String filtroEquip=normalizarEquipamento(p.equipamento());
         byte[] pdf=montarPdf(c,area.modulosLabs(),u,nomeUnidade(c,u),modelo,p.inicio(),p.fim(),
-            conta.getUsername(),null,true);
+            filtroArea,filtroEquip,conta.getUsername(),null,true);
         return ResponseEntity.ok()
             .header("Content-Type","application/pdf")
             .header("Cache-Control","no-store")
@@ -205,11 +256,13 @@ class Relatorios {
         UUID u=resolverUnidade(c,p.unidade());
         var modelo=validarModelo(area.modulosLabs(),p.modelo());
         validarPeriodo(p.inicio(),p.fim());
+        String filtroArea=normalizarArea(p.area());
+        String filtroEquip=normalizarEquipamento(p.equipamento());
         String etiqueta=p.etiqueta()==null || p.etiqueta().isBlank() ? "Sem etiqueta" : texto(p.etiqueta(),40);
         exigir(ETIQUETAS.contains(etiqueta),"Etiqueta inválida.");
         UUID id=UUID.randomUUID();
         byte[] pdf=montarPdf(c,area.modulosLabs(),u,nomeUnidade(c,u),modelo,p.inicio(),p.fim(),
-            conta.getUsername(),id,false);
+            filtroArea,filtroEquip,conta.getUsername(),id,false);
         String resumo=sha256(pdf);
         String nome=db.sql("SELECT coalesce(nullif(trim(nome),''),identidade) FROM admin.pessoa WHERE id=?")
             .param(conta.pessoa).query(String.class).single();
@@ -394,7 +447,8 @@ class Relatorios {
     }
 
     private byte[] montarPdf(PortalCliente.Contexto c,List<String> modulos,UUID u,String unidade,
-                             Modelo modelo,LocalDate inicio,LocalDate fim,String autor,UUID id,boolean previa) {
+                             Modelo modelo,LocalDate inicio,LocalDate fim,String filtroArea,String filtroEquip,
+                             String autor,UUID id,boolean previa) {
         Color marca=RelatorioCQ.corMarca(c.cor());
         Color bg=suave(marca);
         var out=new ByteArrayOutputStream();
@@ -428,10 +482,18 @@ class Relatorios {
             var meta=tabela(marca,new float[]{2,2,2,3},"Período","Emitido em","Responsável","Identificador");
             linha(meta,bg,DATA.format(inicio)+" a "+DATA.format(fim),DATA_HORA.format(Instant.now()),autor,ref);
             doc.add(meta);
+            if (filtroArea!=null || filtroEquip!=null) {
+                var filtrosTxt=new ArrayList<String>();
+                if (filtroArea!=null) filtrosTxt.add("Área: "+filtroArea);
+                if (filtroEquip!=null) filtrosTxt.add("Equipamento: "+filtroEquip);
+                doc.add(new Paragraph("Filtros aplicados · "+String.join(" · ",filtrosTxt),f(8,true,marca)));
+            }
 
             boolean tudo="consolidado".equals(modelo.codigo()) || "pacote_regulatorio".equals(modelo.codigo());
-            if ((tudo || "westgard_pos".equals(modelo.codigo())) && modulos.contains("controle_qualidade"))
-                secaoCQ(doc,marca,bg,c.organizacaoId(),u,inicio,fim,"westgard_pos".equals(modelo.codigo()));
+            if ("cq_operacional".equals(modelo.codigo()) && modulos.contains("controle_qualidade"))
+                secaoCQOperacional(doc,marca,bg,c.organizacaoId(),u,inicio,fim,filtroArea,filtroEquip);
+            if ((tudo || "cq_operacional".equals(modelo.codigo()) || "westgard_pos".equals(modelo.codigo())) && modulos.contains("controle_qualidade"))
+                secaoCQ(doc,marca,bg,c.organizacaoId(),u,inicio,fim,"westgard_pos".equals(modelo.codigo()),filtroArea,filtroEquip);
             if ((tudo || "reagentes_rastreabilidade".equals(modelo.codigo())) && modulos.contains("estoque_reagentes"))
                 secaoEstoque(doc,marca,bg,c.organizacaoId(),u);
             if ((tudo || "temperatura_consolidado".equals(modelo.codigo())) && modulos.contains("manutencao_temperaturas"))
@@ -469,7 +531,59 @@ class Relatorios {
         }
     }
 
-    private void secaoCQ(Document doc,Color marca,Color bg,UUID org,UUID u,LocalDate inicio,LocalDate fim,boolean somenteAlertas)
+    private void secaoCQOperacional(Document doc,Color marca,Color bg,UUID org,UUID u,LocalDate inicio,LocalDate fim,
+                                    String filtroArea,String filtroEquip) throws DocumentException {
+        record Ponto(UUID referencia,String area,String nome,String nivel,String lote,String equipamento,
+                     BigDecimal alvo,BigDecimal dp,BigDecimal valor,String sinais,LocalDate posData) {}
+        var pontos=db.sql("""
+            SELECT r.id AS referencia,r.area,r.nome,r.nivel,r.lote,coalesce(r.equipamento,'') AS equipamento,
+                   r.alvo,r.dp,l.valor,coalesce(l.sinais_gravados,'') AS sinais,l.pos_data
+            FROM (SELECT DISTINCT ON (id) * FROM labs.cq_leitura ORDER BY id,revisao DESC) l
+            JOIN labs.cq_referencia r ON r.id=l.referencia
+            WHERE r.organizacao_id=? AND r.unidade_id=? AND NOT l.anulada AND l.data BETWEEN ? AND ?
+              AND (?='' OR r.area=?)
+              AND (?='' OR strpos(lower(coalesce(r.equipamento,'')),lower(?))>0)
+            ORDER BY r.area,r.nome,r.nivel,l.data
+            """).params(org,u,inicio,fim,
+                filtroArea==null?"":filtroArea,filtroArea==null?"":filtroArea,
+                filtroEquip==null?"":filtroEquip,filtroEquip==null?"":filtroEquip)
+            .query(Ponto.class).list();
+        var porRef=new LinkedHashMap<UUID,List<Ponto>>();
+        for (var pt:pontos) porRef.computeIfAbsent(pt.referencia(),k->new ArrayList<>()).add(pt);
+        var p=new Paragraph("Resumo Estatístico Operacional de CQ ("+porRef.size()+" referências · "+pontos.size()+" medições)",
+            f(11,true,marca));
+        p.setSpacingBefore(6);
+        doc.add(p);
+        var t=tabela(marca,new float[]{11,17,11,13,6,11,12,8,11},
+            "Área","Exame / Controle","Nível","Lote / Equipamento","N","Alvo / DP","Média / DP","CV%","Conformidade");
+        if (porRef.isEmpty()) linha(t,bg,"Nenhuma referência com medições neste recorte.","","","","","","","","");
+        for (var grupo:porRef.values()) {
+            var ref=grupo.getFirst();
+            var vals=grupo.stream().map(Ponto::valor).filter(Objects::nonNull).mapToDouble(BigDecimal::doubleValue).toArray();
+            String mediaDp="Qualitativo",cvTxt="—";
+            if (vals.length>0) {
+                double media=Arrays.stream(vals).average().orElse(0);
+                double dp=0;
+                if (vals.length>1) {
+                    double s2=0;
+                    for (double v:vals) s2+=(v-media)*(v-media);
+                    dp=Math.sqrt(s2/(vals.length-1));
+                }
+                mediaDp=String.format(Locale.forLanguageTag("pt-BR"),"%.2f / %.2f",media,dp);
+                cvTxt=Math.abs(media)>1e-9?String.format(Locale.forLanguageTag("pt-BR"),"%.1f%%",Math.abs(dp/media)*100):"—";
+            }
+            long semSinal=grupo.stream().filter(x->x.sinais().isBlank()).count();
+            long pct=Math.round(100.0*semSinal/grupo.size());
+            String alvoDp=ref.alvo()==null?"—":num(ref.alvo(),"")+(ref.dp()==null?"":" / "+num(ref.dp(),""));
+            String loteEq=ref.lote()+(ref.equipamento().isBlank()?"":" · "+ref.equipamento());
+            linha(t,bg,ref.area(),ref.nome(),ref.nivel(),loteEq,String.valueOf(grupo.size()),
+                alvoDp,mediaDp,cvTxt,pct+"% ("+semSinal+"/"+grupo.size()+")");
+        }
+        doc.add(t);
+    }
+
+    private void secaoCQ(Document doc,Color marca,Color bg,UUID org,UUID u,LocalDate inicio,LocalDate fim,
+                         boolean somenteAlertas,String filtroArea,String filtroEquip)
             throws DocumentException {
         record Row(String area,String nome,String nivel,LocalDate data,String rodada,BigDecimal valor,String observado,
                    String sinais,LocalDate posData,BigDecimal posValor,String loteReagente,String autor) {}
@@ -486,8 +600,12 @@ class Relatorios {
             WHERE r.organizacao_id=? AND r.unidade_id=? AND NOT l.anulada
               AND l.data BETWEEN ? AND ?
               AND (?=false OR coalesce(l.sinais_gravados,'')<>'' OR l.pos_data IS NOT NULL)
+              AND (?='' OR r.area=?)
+              AND (?='' OR strpos(lower(coalesce(r.equipamento,'')),lower(?))>0)
             ORDER BY l.data DESC,r.area,r.nome
-            """).params(org,u,inicio,fim,somenteAlertas).query(Row.class).list();
+            """).params(org,u,inicio,fim,somenteAlertas,
+                filtroArea==null?"":filtroArea,filtroArea==null?"":filtroArea,
+                filtroEquip==null?"":filtroEquip,filtroEquip==null?"":filtroEquip).query(Row.class).list();
         var p=new Paragraph("Controle de Qualidade · "+(somenteAlertas?"Westgard e Pós-Calibração":"Medições no período")
             +" ("+rows.size()+")",f(11,true,marca));
         p.setSpacingBefore(6);
