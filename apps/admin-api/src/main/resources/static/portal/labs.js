@@ -96,6 +96,7 @@ function showLabView(entry,view,summary,options) {
     institucional.open()
   }
   if (nativeViews[view]) openNative(view,options?.filter,options?.destino)
+  cqExpand(view==='qualidade')
   if (view==='cobas') byId('showCobas').click()
   return view
 }
@@ -241,7 +242,11 @@ function renderDashboard({temperatura:t,cobas,falhaTemperatura,entrada,rotinas})
   }
 }
 
-for (const button of labButtons) button.onclick=()=>goLab(button.dataset.view)
+for (const button of labButtons) {
+  button.onclick=button.dataset.view==='qualidade'
+    ? ()=>cqExpand(cq('Nav').hidden)
+    : ()=>goLab(button.dataset.view)
+}
 document.getElementById('quickReading').onclick=()=>goLab('temperatura',{pointId:'new'})
 document.getElementById('updateDashboard').onclick=()=>goLab('inicio')
 

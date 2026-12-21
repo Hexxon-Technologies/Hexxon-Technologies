@@ -70,7 +70,8 @@
           <button data-view="inicio"><svg viewBox="0 0 24 24"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"/></svg>Visão geral</button>
           <button id="openAssistant" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v13H9l-6 4zM7 9h10M7 12h6"/></svg>Assistente</button>
           <small id="operationsLabel">Rotinas</small>
-          <button data-view="qualidade" hidden><svg viewBox="0 0 24 24"><path d="M8 5H4v16h16V5h-4M8 3h8v4H8zM8 13l3 3 5-6"/></svg>Controle de qualidade</button>
+          <button id="cqToggle" data-view="qualidade" aria-expanded="false" aria-controls="cqNav" hidden><svg viewBox="0 0 24 24"><path d="M8 5H4v16h16V5h-4M8 3h8v4H8zM8 13l3 3 5-6"/></svg>Controle de qualidade</button>
+          <div id="cqNav" role="group" aria-label="Áreas do controle de qualidade" hidden></div>
           <button data-view="reagentes" hidden><svg viewBox="0 0 24 24"><path d="m3 7 9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10"/></svg>Reagentes</button>
           <button data-view="temperatura"><svg viewBox="0 0 24 24"><path d="M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0M12 9v9M18 5h3m-3 4h2"/></svg>Temperatura</button>
           <button data-view="equipamentos" hidden><svg viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8M12 17v4M6 11h3l2-4 3 7 2-3h2"/></svg>Equipamentos</button>
@@ -155,7 +156,6 @@
               <p id="nativeNotice" role="status"></p>
               <section id="cqWork" hidden>
                 <div class="native-filters">
-                  <label>Área<select id="cqArea"></select></label>
                   <label>Referência<select id="cqRef"></select></label>
                 </div>
                 <div id="cqPeriod" class="cq-grid">

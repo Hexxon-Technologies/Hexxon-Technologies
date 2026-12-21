@@ -5,6 +5,7 @@ const cqAreas={bioquimica:'Bioquímica',coagulacao:'Coagulação',hematologia:'H
   parasitologia:'Parasitologia',microbiologia:'Microbiologia',uroanalise:'Uroanálise'}
 const cqModes={desvio:'Média e desvio padrão',intervalo:'Intervalo',percentual:'Tolerância percentual',texto:'Resultado qualitativo'}
 const cqTabs=document.querySelectorAll('#cqTabs button')
+let cqActiveArea='bioquimica'
 let cqState=null
 let cqTab='medicoes'
 let cqRequest=0
@@ -37,18 +38,17 @@ function resetCQ() {
   suspendCQ()
   cqTab='medicoes'
   cq('From').value=cq('To').value=''
-  cqSelect(cq('Area'),cqAreas)
+  cqActiveArea='bioquimica'
+  cqExpand(false)
+  for (const button of cq('Nav').children) button.removeAttribute('aria-current')
   cq('Sed').hidden=cq('Bio').hidden=true
   cq('Exams').hidden=false
   byId('documentsWork').hidden=byId('newNative').hidden=false
 }
 function openCQ(state,destino) {
   cqState={state,refs:[],series:null,ref:null}
+  cqSetArea(Object.hasOwn(cqAreas,destino?.area)?destino.area:cqActiveArea)
   if (destino?.referencia) {
-    cq('Area').value=destino.area
-    cq('Sed').hidden=destino.area!=='uroanalise'
-    cq('Bio').hidden=destino.area!=='hematologia'
-    cq('Exams').hidden=destino.area!=='bioquimica'
     cqState.selected=destino.referencia
     cq('From').value=cq('To').value=destino.data
   }
@@ -70,13 +70,34 @@ function cqSwitch(tab) {
   if (!doc) cqLoad(cqState.selected)
 }
 for (const b of cqTabs) b.onclick=()=>cqSwitch(b.dataset.cq)
-cq('Area').onchange=()=>{
-  cq('Sed').hidden=cq('Area').value!=='uroanalise'
-  cq('Bio').hidden=cq('Area').value!=='hematologia'
-  cq('Exams').hidden=cq('Area').value!=='bioquimica'
-  cqState.selected=null
-  if (['bio','sed','exames'].includes(cqTab)) cqSwitch('medicoes')
-  else cqLoad()
+function cqExpand(open) {
+  cq('Nav').hidden=!open
+  cq('Toggle').setAttribute('aria-expanded',String(open))
+}
+function cqSetArea(area) {
+  cqActiveArea=area
+  cq('Sed').hidden=area!=='uroanalise'
+  cq('Bio').hidden=area!=='hematologia'
+  cq('Exams').hidden=area!=='bioquimica'
+  byId('crumb').textContent=labsViews.qualidade+' / '+cqAreas[area]
+  for (const button of cq('Nav').children) {
+    if (button.dataset.area===area) button.setAttribute('aria-current','location')
+    else button.removeAttribute('aria-current')
+  }
+}
+for (const [area,name] of Object.entries(cqAreas)) {
+  const button=cqButton(cq('Nav'),name,()=>{
+    if (!cqState) return goLab('qualidade',{destino:{area}})
+    menu(false)
+    if (area!==cqActiveArea || cqTab==='documentos') {
+      cqSetArea(area)
+      cqState.selected=null
+      cqSwitch(['bio','sed','exames','documentos'].includes(cqTab)?'medicoes':cqTab)
+    }
+    byId('viewTitle').focus({preventScroll:true})
+    window.scrollTo(0,0)
+  })
+  button.dataset.area=area
 }
 cq('Ref').onchange=()=>cqLoad(cq('Ref').value)
 
@@ -96,7 +117,7 @@ function cqParam(r) {
 async function cqLoad(selected,message='') {
   const request=++cqRequest
   const current=cqState
-  const area=cq('Area').value
+  const area=cqActiveArea
   cq('Content').textContent='Carregando…'
   cq('Summary').replaceChildren()
   cq('Ref').replaceChildren()
@@ -177,7 +198,7 @@ function cqImports(current,rows) {
   const root=cq('Content')
   root.replaceChildren()
   const refs=new Map(current.refs.map(r=>[r.id,r]))
-  cqAdd(cq('Summary'),'strong','Importações de '+cqAreas[cq('Area').value])
+  cqAdd(cq('Summary'),'strong','Importações de '+cqAreas[cqActiveArea])
   cqAdd(cq('Summary'),'small','Envios recebidos pelo servidor nesta unidade')
   const panel=cqAdd(root,'section','','hx-panel')
   if (!rows.length) {
@@ -292,8 +313,8 @@ function cqRender() {
   root.replaceChildren()
   const creating=!ref || cqTab==='referencias'
   const register=cqCan('registrar')
-  cq('Pncq').hidden=!register || cq('Area').value!=='coagulacao'
-  cq('Set').hidden=!register || !['imunologia','uroanalise'].includes(cq('Area').value)
+  cq('Pncq').hidden=!register || cqActiveArea!=='coagulacao'
+  cq('Set').hidden=!register || !['imunologia','uroanalise'].includes(cqActiveArea)
   cq('Create').hidden=!register || !creating && (!!ref.conjunto || !ref.ativo)
   cq('Create').textContent=creating?'+ Nova referência':'+ Nova medição'
   cq('Create').onclick=()=>creating?cqEdit('ref'):cqPrepareEntry('new')
@@ -306,7 +327,7 @@ function cqRender() {
   }
   if (!ref) {
     const box=cqAdd(root,'div','','hx-panel')
-    cqAdd(box,'h2','Primeira referência de '+cqAreas[cq('Area').value])
+    cqAdd(box,'h2','Primeira referência de '+cqAreas[cqActiveArea])
     cqAdd(box,'p','Cadastre o controle, o lote e a vigência para iniciar a série com dados fictícios.')
     return
   }
@@ -591,13 +612,13 @@ function cqGroup(current) {
     if (current.ref?.conjunto) choice.value=current.ref.conjunto
   }
   let controlLot
-  if (cq('Area').value==='coagulacao') {
+  if (cqActiveArea==='coagulacao') {
     controlLot=cqField(fields,'loteControle','Lote de controle','select')
     for (const lot of new Set(current.refs.map(r=>r.lote))) controlLot.add(new Option(lot,lot))
     if (current.ref) controlLot.value=current.ref.lote
   }
   const hint=cqAdd(fields,'p','')
-  if (cq('Area').value==='uroanalise') {
+  if (cqActiveArea==='uroanalise') {
     const reader=cqAdd(fields,'div','')
     reader.id='cqReader'
     cqAdd(reader,'small','Para leitura dupla use uma referência de intervalo em CV (%). A identificação do segundo leitor é declarada, sem assinatura digital.')
@@ -711,7 +732,7 @@ function cqGroupReview(current,group,items) {
 function cqEdit(kind,row) {
   const current=cqState
   const {ref,state}=current
-  const area=cq('Area').value
+  const area=cqActiveArea
   const fields=cq('Fields')
   const submit=cq('Save')
   const tasks={cancel:'Anular medição',exam:'Novo exame',toggle:row?.ativo?'Inativar exame':'Reativar exame',pncq:'Ficha PNCQ',sed:'Nova ficha de sedimento',pdf:'Emitir relatório',bio:'Novo comparativo',set:'Conjunto de controles',group:'Rodada conjunta',ref:'Nova referência',new:'Nova medição',history:'Histórico de alterações',correct:'Corrigir medição',post:'Pós-calibração',import:'Importar medições'}
