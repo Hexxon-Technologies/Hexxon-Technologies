@@ -1,7 +1,7 @@
 'use strict'
 
 // Cada rota volta a consultar as permissões do vínculo antes de abrir uma rotina.
-const labsViews = {auditoria:'Auditoria',pendencias:'Pendências de CQ',qualidade:'Controle de qualidade',reagentes:'Reagentes',equipamentos:'Equipamentos',inicio:'Visão geral', temperatura:'Temperatura', relatorios:'Relatórios', cobas:'COBAS MIRA', modulos:'Meus acessos'}
+const labsViews = {auditoria:'Auditoria',pendencias:'Pendências de CQ',qualidade:'Controle de qualidade',reagentes:'Reagentes',equipamentos:'Equipamentos',inicio:'Visão geral', temperatura:'Temperatura', relatorios:'Relatórios', recepcao:'Recepção', cobas:'COBAS MIRA', modulos:'Meus acessos'}
 const labButtons = document.querySelectorAll('#labsNav [data-view]')
 
 function labsShell(active) {
@@ -29,6 +29,7 @@ function clearDashboard() {
   resetNative()
   temperatura.reset()
   relatorios.reset()
+  recepcao.reset()
   institucional.reset()
   byId('centralWork').hidden=true
   byId('centralWork').replaceChildren()
@@ -36,7 +37,7 @@ function clearDashboard() {
   byId('emptyLabs').hidden=true
 }
 
-const productRoutes={auditoria:'/labs/auditoria',pendencias:'/labs/pendencias-cq',qualidade:'/labs/qualidade',reagentes:'/labs/reagentes',equipamentos:'/labs/equipamentos',inicio:'/labs/', temperatura:'/labs/temperatura', relatorios:'/labs/relatorios', cobas:'/labs/cobas', modulos:'/labs/acessos'}
+const productRoutes={auditoria:'/labs/auditoria',pendencias:'/labs/pendencias-cq',qualidade:'/labs/qualidade',reagentes:'/labs/reagentes',equipamentos:'/labs/equipamentos',inicio:'/labs/', temperatura:'/labs/temperatura', relatorios:'/labs/relatorios', recepcao:'/labs/recepcao', cobas:'/labs/cobas', modulos:'/labs/acessos'}
 function labRoute() {
   if (location.pathname==='/labs') return 'inicio'
   const route=Object.keys(productRoutes).find(key=>productRoutes[key]===location.pathname)
@@ -56,9 +57,10 @@ function showLabView(entry,view,summary,options) {
   const hasNative=Object.keys(nativeViews).some(k=>enabled[k])
   enabled.auditoria=entry.contexto.papel==='administrador'
   enabled.pendencias=enabled.auditoria && entry.modulos.includes('controle_qualidade')
+  enabled.recepcao=entry.modulos.includes('recepcao_resultados')
   enabled.relatorios=hasNative || entry.temperaturas
   display('product')
-  byId('operationsLabel').hidden=!entry.temperaturas && !links.cobas && !hasNative
+  byId('operationsLabel').hidden=!entry.temperaturas && !links.cobas && !hasNative && !enabled.recepcao
   for (const button of labButtons) {
     button.hidden=!enabled[button.dataset.view]
     if (button.dataset.view===view) button.setAttribute('aria-current','page')
@@ -85,6 +87,9 @@ function showLabView(entry,view,summary,options) {
   }
   if (view==='relatorios') {
     relatorios.open()
+  }
+  if (view==='recepcao') {
+    recepcao.open(options)
   }
   if (view==='auditoria' || view==='pendencias') {
     const host=byId('centralWork')
@@ -126,7 +131,13 @@ function metric(title,total,hint) {
 function renderDashboard({temperatura:t,cobas,falhaTemperatura,entrada,rotinas}) {
   const status=byId('dashboardStatus')
   const available=Object.entries(nativeViews).filter(([,spec])=>entrada.modulos.includes(spec.module))
-  if (available.length) {
+  const hasRecepcao=entrada.modulos.includes('recepcao_resultados')
+  if (hasRecepcao) {
+    const badge=byId('recepcaoBadge')
+    const total=(rotinas.marcacoesPendentes||0)+(rotinas.conversasHumano||0)
+    if (badge) { badge.hidden=total===0; badge.textContent=total>99?'99+':String(total) }
+  }
+  if (available.length || hasRecepcao) {
     const quick=labPanel('activity','Rotinas · '+rotinas.unidade)
     const alertas=[]
     for (const [name] of available) {
@@ -158,11 +169,23 @@ function renderDashboard({temperatura:t,cobas,falhaTemperatura,entrada,rotinas})
       const detail=appendText(line,'small',summaryText)
       if (late) detail.className='late'
     }
+    if (hasRecepcao) {
+      const line=appendText(quick,'div','')
+      line.className='lab-line'
+      labAction(line,'Recepção →','recepcao')
+      const p=rotinas.marcacoesPendentes||0,ch=rotinas.conversasHumano||0
+      const detail=appendText(line,'small',p+(p===1?' marcação pendente':' marcações pendentes')+(ch?' · '+ch+' aguardando humano':''))
+      if (ch) detail.className='late'
+    }
     if (rotinas.pendenciasCQ) alertas.push(['Pendências de CQ',rotinas.pendenciasCQ+' para conferir','pendencias'])
+    if (rotinas.marcacoesPendentes) alertas.push(['Marcações pendentes (CompuLab)',rotinas.marcacoesPendentes+(rotinas.marcacoesPendentes===1?' ficha':' fichas'),'recepcao',{tab:'marcacoes'}])
+    if (rotinas.conversasHumano) alertas.push(['Chat da recepção aguardando humano',rotinas.conversasHumano+(rotinas.conversasHumano===1?' conversa':' conversas'),'recepcao',{tab:'conversas'}])
     if (rotinas.tempNaoConformesMes) alertas.push(['Temperatura fora da faixa (mês)',rotinas.tempNaoConformesMes+(rotinas.tempNaoConformesMes===1?' desvio':' desvios'),'temperatura','NAO_CONFORME'])
     if (rotinas.calibracoesVencendo) alertas.push(['Calibrações de termômetros (30 d)',rotinas.calibracoesVencendo+(rotinas.calibracoesVencendo===1?' ponto':' pontos'),'temperatura','expiring'])
-    triagem.prioridades(labPanel('workQueue','Prioridades da unidade'),entrada.modulos)
-    triagem.resumoPainel(labPanel('activity','Resumo operacional'),entrada.modulos)
+    if (available.length) {
+      triagem.prioridades(labPanel('workQueue','Prioridades da unidade'),entrada.modulos)
+      triagem.resumoPainel(labPanel('activity','Resumo operacional'),entrada.modulos)
+    }
     if (alertas.length) {
       const box=labPanel('workQueue','Atenção operacional')
       for (const [titulo,detalhe,dest,filter] of alertas) {
@@ -171,12 +194,13 @@ function renderDashboard({temperatura:t,cobas,falhaTemperatura,entrada,rotinas})
         const info=appendText(line,'div','')
         appendText(info,'strong',titulo)
         appendText(info,'small',detalhe)
-        const action=labAction(line,'Abrir →',dest,{filter})
+        const opts=filter && typeof filter==='object' ? filter : {filter}
+        const action=labAction(line,'Abrir →',dest,opts)
         action.setAttribute('aria-label','Abrir '+titulo.toLocaleLowerCase('pt-BR'))
       }
     }
   }
-  byId('emptyLabs').hidden=entrada.temperaturas || entrada.integracoes.cobas || available.length>0
+  byId('emptyLabs').hidden=entrada.temperaturas || entrada.integracoes.cobas || available.length>0 || entrada.modulos.includes('recepcao_resultados')
   if (!byId('emptyLabs').hidden) {
     labAction(byId('workQueue'),'Ver rotinas autorizadas →','modulos')
     return

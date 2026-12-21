@@ -52,3 +52,6 @@ GRANT UPDATE (etiqueta, estado, revisao) ON labs.relatorio_v2 TO hx_cadastro;
 GRANT SELECT ON labs.auditoria, labs.cq_fila TO hx_cadastro;
 GRANT SELECT, INSERT ON labs.cq_decisao TO hx_cadastro;
 GRANT SELECT, INSERT ON labs.assistencia_evento TO hx_cadastro;
+GRANT SELECT, INSERT, UPDATE ON labs.recepcao_config, labs.recepcao_preco_exame, labs.recepcao_conversa, labs.recepcao_marcacao TO hx_cadastro;
+GRANT SELECT, INSERT ON labs.recepcao_mensagem, labs.recepcao_anexo, labs.recepcao_anexo_rascunho, labs.recepcao_ia_consumo, labs.recepcao_evento TO hx_cadastro;
+GRANT USAGE, SELECT ON SEQUENCE labs.recepcao_mensagem_id_seq, labs.recepcao_ia_consumo_id_seq, labs.recepcao_evento_id_seq TO hx_cadastro;

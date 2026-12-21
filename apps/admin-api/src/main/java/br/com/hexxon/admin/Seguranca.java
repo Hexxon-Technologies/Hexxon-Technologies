@@ -11,6 +11,7 @@ import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -120,6 +121,21 @@ class Seguranca {
             }
             chain.doFilter(req,res);
         }
+    }
+
+    @Bean
+    @Order(0)
+    SecurityFilterChain webhookWhatsapp(HttpSecurity http,JdbcClient db,
+                                        @Value("${hexxon.host:127.0.0.1}") String host) throws Exception {
+        http.securityMatcher("/webhooks/whatsapp")
+            .csrf(c -> c.disable())
+            .requestCache(c -> c.disable())
+            .addFilterBefore(new Sessao(db, host),UsernamePasswordAuthenticationFilter.class)
+            .authorizeHttpRequests(a -> a
+                .requestMatchers(HttpMethod.GET,"/webhooks/whatsapp").permitAll()
+                .requestMatchers(HttpMethod.POST,"/webhooks/whatsapp").permitAll()
+                .anyRequest().denyAll());
+        return http.build();
     }
 
     @Bean

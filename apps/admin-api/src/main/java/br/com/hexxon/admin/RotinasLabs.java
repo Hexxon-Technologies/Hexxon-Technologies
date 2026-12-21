@@ -84,11 +84,12 @@ class RotinasLabs {
     record Indicador(String rotina,long abertos,long atrasados) {}
     record PainelUnidade(String unidade,List<Indicador> indicadores,long pendenciasEstoque,
                          long lotesVencendo,long manutencoesHoje,long manutencoesSemana,long cqMes,
-                         long tempNaoConformesMes,long calibracoesVencendo,long pendenciasCQ) {}
+                         long tempNaoConformesMes,long calibracoesVencendo,long pendenciasCQ,
+                         long marcacoesPendentes,long conversasHumano) {}
 
     PainelUnidade resumo(PortalProdutos.Entrada entrada,PortalProdutos.Resumo temperatura) {
         var permitidas=unidades(entrada.contexto());
-        if (permitidas.isEmpty()) return new PainelUnidade("",List.of(),0,0,0,0,0,0,0,0);
+        if (permitidas.isEmpty()) return new PainelUnidade("",List.of(),0,0,0,0,0,0,0,0,0,0);
         var unidade=permitidas.get(0);
         LocalDate hoje=LocalDate.now();
         UUID org=entrada.contexto().organizacaoId();
@@ -129,9 +130,19 @@ class RotinasLabs {
             SELECT count(*) FROM labs.cq_fila f LEFT JOIN labs.cq_decisao d USING (organizacao_id,unidade_id,origem_id)
             WHERE f.organizacao_id=? AND f.unidade_id=? AND d.origem_id IS NULL
             """).params(org,unidade.id()).query(Long.class).single() : 0;
+        boolean temRecepcao=entrada.modulos().contains("recepcao_resultados");
+        long marcacoesPendentes=temRecepcao ? db.sql("""
+            SELECT count(*) FROM labs.recepcao_marcacao
+            WHERE organizacao_id=? AND unidade_id=? AND status IN ('PENDENTE','AGUARDANDO_COMPLEMENTO','EM_DIGITACAO')
+            """).params(org,unidade.id()).query(Long.class).single() : 0;
+        long conversasHumano=temRecepcao ? db.sql("""
+            SELECT count(*) FROM labs.recepcao_conversa
+            WHERE organizacao_id=? AND unidade_id=? AND modo='AGUARDANDO_HUMANO'
+            """).params(org,unidade.id()).query(Long.class).single() : 0;
         return new PainelUnidade(unidade.nome(),indicadores,pendentes,vencendo,manHoje,manSemana,cqMes,
             temperatura==null ? 0 : temperatura.naoConformesMes(),
-            temperatura==null ? 0 : temperatura.calibracoesVencendo(),pendenciasCQ);
+            temperatura==null ? 0 : temperatura.calibracoesVencendo(),pendenciasCQ,
+            marcacoesPendentes,conversasHumano);
     }
 
     void validarUnidade(List<Unidade> permitidas, UUID id) {

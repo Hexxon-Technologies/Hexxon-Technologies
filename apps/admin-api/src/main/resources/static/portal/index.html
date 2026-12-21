@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/portal/manutencao.css">
   <link rel="stylesheet" href="/portal/temperatura.css">
   <link rel="stylesheet" href="/portal/relatorios.css">
+  <link rel="stylesheet" href="/portal/recepcao.css">
   <link rel="stylesheet" href="/centrais.css">
   <script defer src="/centrais.js"></script>
   <link rel="stylesheet" href="/portal/assistencia.css">
@@ -22,6 +23,7 @@
   <script defer src="/portal/manutencao.js"></script>
   <script defer src="/portal/temperatura.js"></script>
   <script defer src="/portal/relatorios.js"></script>
+  <script defer src="/portal/recepcao.js"></script>
   <script defer src="/portal/institucional.js"></script>
   <script defer src="/portal/rotinas.js"></script>
   <script defer src="/portal/labs.js"></script>
@@ -76,6 +78,7 @@
           <button data-view="temperatura"><svg viewBox="0 0 24 24"><path d="M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0M12 9v9M18 5h3m-3 4h2"/></svg>Temperatura</button>
           <button data-view="equipamentos" hidden><svg viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8M12 17v4M6 11h3l2-4 3 7 2-3h2"/></svg>Equipamentos</button>
           <button data-view="relatorios" hidden><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5"/></svg>Relatórios</button>
+          <button data-view="recepcao" hidden><svg viewBox="0 0 24 24"><path d="M4 5h16v11H7l-3 3zM8 9h8M8 12h5"/></svg>Recepção <span id="recepcaoBadge" class="rec-badge-nav" hidden></span></button>
           <button data-view="cobas"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 14h16M8 8h8M8 17h2"/></svg>COBAS MIRA</button>
           <small>Organização</small>
           <button data-view="pendencias" hidden><svg viewBox="0 0 24 24"><path d="M14 4H4v16h16v-8M8 9h4M8 14h4M16 6l2 2 4-5"/></svg>Pendências de CQ</button>
@@ -348,6 +351,158 @@
                     <button class="hx-btn primary" id="repCommit">Confirmar</button>
                   </div>
                 </form>
+              </dialog>
+            </section>
+            <section id="recWork" hidden>
+              <div class="split native-tools">
+                <label>Unidade<select id="recUnit"></select></label>
+                <div class="lab-actions">
+                  <button id="recSoundToggle" type="button" aria-pressed="false">Ativar alertas sonoros</button>
+                  <button id="recSimulateBtn" type="button">Simular paciente WhatsApp</button>
+                  <button id="recReload" type="button">Atualizar</button>
+                  <button class="primary" id="recNewMarcacao" type="button">+ Nova marcação</button>
+                </div>
+              </div>
+              <p id="recNotice" role="status"></p>
+              <div id="recStats"></div>
+              <nav id="recTabs" class="rec-tabs" aria-label="Recepção e WhatsApp">
+                <button type="button" data-rec-tab="marcacoes" aria-pressed="true">Marcações pendentes</button>
+                <button type="button" data-rec-tab="conversas" aria-pressed="false">Conversas (Chat integrado)</button>
+                <button type="button" data-rec-tab="agenda" aria-pressed="false">Agenda da manhã</button>
+                <button type="button" data-rec-tab="precos" aria-pressed="false">Tabela particular e preparos</button>
+                <button type="button" data-rec-tab="config" aria-pressed="false">Configuração e WhatsApp</button>
+              </nav>
+              <div id="recPanel_marcacoes">
+                <section class="hx-panel">
+                  <div class="split">
+                    <h2>Fila para lançamento no CompuLab</h2>
+                    <small id="recMarcacoesCount" role="status"></small>
+                  </div>
+                  <div class="rec-filters">
+                    <label>Buscar<input id="recSearch" type="search" maxlength="100" placeholder="Paciente, CPF, telefone, convênio ou nº CompuLab"></label>
+                    <label>Situação<select id="recFilterStatus">
+                      <option value="ATIVAS">Aguardando lançamento (ativas)</option>
+                      <option value="PENDENTE">Somente pendentes</option>
+                      <option value="EM_DIGITACAO">Em digitação</option>
+                      <option value="AGUARDANDO_COMPLEMENTO">Aguardando complemento</option>
+                      <option value="LANCADO_COMPULAB">Lançadas no CompuLab</option>
+                      <option value="CANCELADO">Canceladas</option>
+                      <option value="">Todas</option>
+                    </select></label>
+                    <label>Modalidade<select id="recFilterMod">
+                      <option value="">Todas</option>
+                      <option value="PARTICULAR">Particular</option>
+                      <option value="CONVENIO">Convênio</option>
+                      <option value="SUS">SUS</option>
+                    </select></label>
+                  </div>
+                  <div id="recMarcacoesList"></div>
+                </section>
+              </div>
+              <div id="recPanel_conversas" hidden>
+                <section class="hx-panel">
+                  <div class="split">
+                    <div>
+                      <h2>Chat integrado (WhatsApp Coexistence)</h2>
+                      <p>Responder pelo painel ou pelo celular pausa a IA automaticamente para evitar conflito.</p>
+                    </div>
+                  </div>
+                  <div class="rec-chat-grid">
+                    <div id="recChatList" class="rec-chat-list"></div>
+                    <div id="recChatThread" class="rec-chat-thread"></div>
+                  </div>
+                </section>
+              </div>
+              <div id="recPanel_agenda" hidden>
+                <section class="hx-panel">
+                  <div class="split">
+                    <h2>Grade de horários da manhã</h2>
+                    <label>Data<input id="recAgendaDate" type="date"></label>
+                  </div>
+                  <div id="recAgendaSlots" class="rec-slots"></div>
+                </section>
+              </div>
+              <div id="recPanel_precos" hidden>
+                <section class="hx-panel">
+                  <div class="split">
+                    <h2>Tabela particular e instruções de preparo</h2>
+                    <div class="lab-actions">
+                      <button id="recImportCsv" type="button">Importar CSV</button>
+                      <button id="recNewPreco" type="button" class="primary">+ Novo exame</button>
+                    </div>
+                  </div>
+                  <div class="native-filters">
+                    <label>Buscar exame<input id="recPrecoSearch" type="search" maxlength="100" placeholder="Código CompuLab, nome ou sinônimo"></label>
+                  </div>
+                  <div id="recPrecosList"></div>
+                </section>
+              </div>
+              <div id="recPanel_config" hidden>
+                <section class="hx-panel">
+                  <h2>Regras da Recepção, Agenda e WhatsApp IA</h2>
+                  <p>Defina expediente, grade da manhã, convênios bloqueados (ex.: Unimed), portal de laudos e identificação da linha WhatsApp. Chaves e faturamento de IA são gerenciados exclusivamente pela Hexxon no Hexxon App.</p>
+                  <div id="recIntegStatus" class="rec-integ-box"></div>
+                  <form id="recConfigForm">
+                    <div class="rec-check-grid">
+                      <label><input type="checkbox" name="iaAtiva"> Assistente IA ativa 24h</label>
+                      <label><input type="checkbox" name="coletaDomiciliarAtiva"> Coleta domiciliar habilitada</label>
+                      <label><input type="checkbox" name="whatsappVerificado"> Portfólio Meta verificado (Coexistence)</label>
+                    </div>
+                    <div class="rec-pair">
+                      <label class="hx-field">Modo de operação WhatsApp
+                        <select name="modoWhatsapp">
+                          <option value="COEXISTENCE">Coexistence (Celular + Painel Hexxon)</option>
+                          <option value="CLOUD_API">Cloud API (Somente Painel Hexxon)</option>
+                          <option value="DESATIVADO">Desativado</option>
+                        </select>
+                      </label>
+                      <label class="hx-field">Pausa da IA após resposta humana (horas)<input name="pausaIaHoras" type="number" min="1" max="72"></label>
+                    </div>
+                    <div class="rec-trio">
+                      <label class="hx-field">Meta Phone Number ID<input name="whatsappPhoneNumberId" type="text" maxlength="64" placeholder="Somente dígitos da Meta"></label>
+                      <label class="hx-field">Meta WABA ID<input name="whatsappWabaId" type="text" maxlength="64" placeholder="Opcional"></label>
+                      <label class="hx-field">Número exibido<input name="whatsappNumeroExibicao" type="text" maxlength="30" placeholder="+55 53 99999-0000"></label>
+                    </div>
+                    <div class="rec-pair">
+                      <label class="hx-field">Expediente · Início<input name="expedienteInicio" type="time"></label>
+                      <label class="hx-field">Expediente · Término<input name="expedienteFim" type="time"></label>
+                    </div>
+                    <div class="rec-trio">
+                      <label class="hx-field">Agenda manhã · Início<input name="agendaInicio" type="time"></label>
+                      <label class="hx-field">Agenda manhã · Término<input name="agendaFim" type="time"></label>
+                      <label class="hx-field">Intervalo (min)
+                        <select name="intervaloMinutos">
+                          <option value="10">10 min</option>
+                          <option value="15">15 min</option>
+                          <option value="20">20 min</option>
+                          <option value="30">30 min</option>
+                          <option value="60">60 min</option>
+                        </select>
+                      </label>
+                    </div>
+                    <div class="rec-pair">
+                      <label class="hx-field">Vagas por horário<input name="vagasPorHorario" type="number" min="1" max="50"></label>
+                      <label class="hx-field">Portal de resultados (laudos)<input name="portalResultadosUrl" type="url" placeholder="https://bioresultados.com.br"></label>
+                    </div>
+                    <div class="rec-pair">
+                      <label class="hx-field">Convênios aceitos<textarea name="conveniosAceitos" rows="2"></textarea></label>
+                      <label class="hx-field">Convênios bloqueados (ex.: Unimed)<textarea name="conveniosBloqueados" rows="2"></textarea></label>
+                    </div>
+                    <label class="hx-field">Mensagem quando paciente citar convênio bloqueado<textarea name="mensagemBloqueioConvenio" rows="2"></textarea></label>
+                    <label class="hx-field">Mensagem de boas-vindas da assistente<textarea name="mensagemBoasVindas" rows="2"></textarea></label>
+                    <div class="hx-actions">
+                      <button id="recConfigSave" type="submit" class="hx-btn primary">Salvar configuração</button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+              <dialog id="recDialog" class="hx-dialog" aria-labelledby="recDialogTitle">
+                <div class="split rec-dialog-head">
+                  <div><h2 id="recDialogTitle"></h2><p id="recDialogSub"></p></div>
+                  <button type="button" id="recDialogClose">Fechar</button>
+                </div>
+                <p role="alert" id="recError"></p>
+                <div id="recDialogBody"></div>
               </dialog>
             </section>
             <div id="routines" class="hx-panel" hidden>

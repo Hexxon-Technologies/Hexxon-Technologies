@@ -19,7 +19,7 @@ const labels = {
   estoque_reagentes:'Estoque de reagentes',
   manutencao_temperaturas:'Equipamentos, manutenção e temperaturas',
   integracao_cobas:'Integração COBAS',
-  recepcao_resultados:'Recepção de resultados',
+  recepcao_resultados:'Recepção e WhatsApp IA',
   financeiro_ia:'Financeiro'
 }
 let session
@@ -168,6 +168,7 @@ function resetArea() {
   conversa.reset()
   temperatura.reset()
   relatorios.reset()
+  recepcao.reset()
   institucional.reset()
   areaRevision++
   display('home')
