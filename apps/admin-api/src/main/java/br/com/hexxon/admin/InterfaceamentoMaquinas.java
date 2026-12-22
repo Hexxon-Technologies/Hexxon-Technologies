@@ -3,19 +3,7 @@ package br.com.hexxon.admin;
 import br.com.hexxon.admin.GestaoEmpresaService.Falha;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.lowagie.text.Document;
-import com.lowagie.text.Element;
-import com.lowagie.text.Font;
-import com.lowagie.text.PageSize;
-import com.lowagie.text.Paragraph;
-import com.lowagie.text.Phrase;
-import com.lowagie.text.Rectangle;
-import com.lowagie.text.pdf.PdfPCell;
-import com.lowagie.text.pdf.PdfPTable;
-import com.lowagie.text.pdf.PdfWriter;
 import jakarta.servlet.http.HttpServletRequest;
-import java.awt.Color;
-import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -23,7 +11,6 @@ import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.ResponseEntity;
@@ -42,8 +29,6 @@ class InterfaceamentoMaquinas {
     private static final Set<String> MODELOS = Set.of("COBAS_MIRA");
     private static final Set<String> PARIDADES = Set.of("NONE", "EVEN", "ODD");
     private static final SecureRandom RNG = new SecureRandom();
-    private static final DateTimeFormatter DATA_BR = DateTimeFormatter.ofPattern("dd/MM/yyyy");
-    private static final DateTimeFormatter HORA_BR = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
 
     private final RotinasLabs rotinas;
     private final PortalCliente portal;
@@ -559,6 +544,17 @@ class InterfaceamentoMaquinas {
         int totalCq = 0, totalExames = 0, cqEnviados = 0;
         var pacientesUnicos = new LinkedHashSet<String>();
         var resumoCq = new ArrayList<Map<String, Object>>();
+        // Congela o nome na conferência. Reimpressões nunca reinterpretam códigos históricos.
+        record Rotulo(String codigo, String medida, String nome) {}
+        var rotulos = new TreeMap<String, Rotulo>(String.CASE_INSENSITIVE_ORDER);
+        db.sql("""
+            SELECT upper(btrim(c.codigo)) codigo, min(e.medida) medida, min(e.nome) nome
+            FROM labs.cq_codigo c JOIN labs.cq_exame e ON e.id=c.exame
+            WHERE c.maquina=? AND e.organizacao_id=? AND e.unidade_id=?
+              AND c.inicio<=? AND (c.fim IS NULL OR c.fim>=?)
+            GROUP BY upper(btrim(c.codigo)) HAVING count(*)=1
+            """).params(id,c.organizacaoId(),d.unidade(),dataRotina,dataRotina)
+            .query(Rotulo.class).list().forEach(r -> rotulos.put(r.codigo(), r));
         var resumoPacientesMap = new LinkedHashMap<String, List<Map<String, Object>>>();
         var descartados = new ArrayList<Map<String, Object>>();
 
@@ -635,6 +631,10 @@ class InterfaceamentoMaquinas {
                 totalExames++;
                 var exMap = new LinkedHashMap<String, Object>();
                 exMap.put("exame", escolhido.exame());
+                var rotulo = rotulos.get(escolhido.exame().strip());
+                if (rotulo != null && rotulo.medida().equalsIgnoreCase(escolhido.unidadeMedida().strip())) {
+                    exMap.put("nome", rotulo.nome());
+                }
                 exMap.put("valor", escolhido.valorTexto());
                 exMap.put("unidade", escolhido.unidadeMedida());
                 exMap.put("duplicatas", lista.size());
@@ -819,93 +819,22 @@ class InterfaceamentoMaquinas {
         return resp;
     }
 
-    /**
-     * PDF ultra-enxuto dos resultados de pacientes conferidos, em 2 colunas A4 com margens mínimas,
-     * projetado para economizar folha na digitação manual no CompuLab (Performática).
-     */
     @GetMapping("/maquinas/{id}/lotes/{loteId}/pdf")
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ResponseEntity<byte[]> pdfPacientes(@AuthenticationPrincipal PortalCliente.Conta conta,
                                                @PathVariable UUID vinculo, @PathVariable UUID id,
                                                @PathVariable UUID loteId, @RequestParam UUID unidade,
-                                               @RequestParam(defaultValue = "false") boolean imprimir) {
+                                               @RequestParam(defaultValue = "false") boolean imprimir,
+                                               @RequestParam(defaultValue = "false") boolean semResultados) {
         var detalhe = detalheLote(conta, vinculo, id, loteId, unidade);
         var lote = detalhe.lote();
-        @SuppressWarnings("unchecked")
-        var pacientes = (List<Map<String, Object>>) detalhe.resumo().getOrDefault("pacientes", List.of());
-        String maquinaNome = String.valueOf(detalhe.resumo().getOrDefault("maquina", "COBAS MIRA"));
-
-        try (var out = new ByteArrayOutputStream()) {
-            var doc = new Document(PageSize.A4, 18, 18, 18, 18);
-            PdfWriter.getInstance(doc, out);
-            doc.open();
-
-            var fTitle = new Font(Font.HELVETICA, 9.5f, Font.BOLD, Color.BLACK);
-            var fMeta = new Font(Font.HELVETICA, 7.5f, Font.NORMAL, new Color(60, 60, 60));
-            var fPac = new Font(Font.HELVETICA, 8.2f, Font.BOLD, Color.BLACK);
-            var fEx = new Font(Font.HELVETICA, 7.8f, Font.NORMAL, Color.BLACK);
-
-            var head = new Paragraph(
-                maquinaNome + " · Resultados de Pacientes (CompuLab) · " + lote.dataRotina().format(DATA_BR),
-                fTitle);
-            head.setSpacingAfter(2);
-            doc.add(head);
-
-            var sub = new Paragraph(
-                "Conferido por: " + lote.conferidoPor() + " em " + lote.conferidoEm().format(HORA_BR)
-                + " · Pacientes: " + lote.totalPacientes() + " · Exames: " + lote.totalExames(),
-                fMeta);
-            sub.setSpacingAfter(6);
-            doc.add(sub);
-
-            if (pacientes.isEmpty()) {
-                doc.add(new Paragraph("Nenhum resultado de paciente neste lote.", fEx));
-            } else {
-                var table = new PdfPTable(2);
-                table.setWidthPercentage(100);
-                table.setWidths(new float[]{1f, 1f});
-
-                for (var pac : pacientes) {
-                    String pid = String.valueOf(pac.getOrDefault("identificador", ""));
-                    @SuppressWarnings("unchecked")
-                    var exames = (List<Map<String, Object>>) pac.getOrDefault("exames", List.of());
-                    var sb = new StringBuilder();
-                    for (int i = 0; i < exames.size(); i++) {
-                        if (i > 0) sb.append("   |   ");
-                        var ex = exames.get(i);
-                        sb.append(ex.get("exame")).append(": ").append(ex.get("valor"));
-                        String un = String.valueOf(ex.getOrDefault("unidade", "")).strip();
-                        if (!un.isEmpty()) sb.append(' ').append(un);
-                    }
-                    var cell = new PdfPCell();
-                    cell.setPadding(4f);
-                    cell.setBorderColor(new Color(180, 180, 180));
-                    cell.setBorderWidth(0.5f);
-                    var p = new Paragraph();
-                    p.setLeading(10f);
-                    p.add(new Phrase(pid + "\n", fPac));
-                    p.add(new Phrase(sb.toString(), fEx));
-                    cell.addElement(p);
-                    table.addCell(cell);
-                }
-                if (pacientes.size() % 2 != 0) {
-                    var empty = new PdfPCell(new Phrase(""));
-                    empty.setBorder(Rectangle.NO_BORDER);
-                    table.addCell(empty);
-                }
-                doc.add(table);
-            }
-            doc.close();
-
-            String dispo = (imprimir ? "inline" : "attachment")
-                + "; filename=pacientes-cobas-" + lote.dataRotina() + ".pdf";
-            return ResponseEntity.ok()
-                .header("Content-Type", "application/pdf")
-                .header("Content-Disposition", dispo)
-                .body(out.toByteArray());
-        } catch (Exception e) {
-            throw new IllegalStateException("Falha ao gerar PDF enxuto.", e);
-        }
+        var pacientes = mapper.convertValue(detalhe.resumo().getOrDefault("pacientes", List.of()),
+            new TypeReference<List<PdfPacientesCobas.Paciente>>() {});
+        String arquivo = (semResultados ? "folha-sem-resultados-" : "pacientes-cobas-") + lote.dataRotina() + ".pdf";
+        return ResponseEntity.ok()
+            .header("Content-Type", "application/pdf")
+            .header("Content-Disposition", (imprimir ? "inline" : "attachment") + "; filename=" + arquivo)
+            .body(PdfPacientesCobas.gerar(lote.dataRotina(), pacientes, semResultados));
     }
 
     /**

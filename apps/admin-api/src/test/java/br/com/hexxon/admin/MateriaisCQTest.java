@@ -83,6 +83,8 @@ class MateriaisCQTest {
             var ref=cadastro.versao(null,v,u,new MateriaisCQ.Versao(mat,e,alvo,dp,ontem,null,null,null)).get("id");
             assertThrows(GestaoEmpresaService.Falha.class,()->cadastro.versao(null,v,u,new MateriaisCQ.Versao(mat,e,alvo,dp,d,null,null,null)));
             var versao=cadastro.versao(null,v,u,new MateriaisCQ.Versao(mat,e,alvo,dp,d,null,ref,"Teste")).get("id");
+            api.ingestarManual(null,v,m,new InterfaceamentoMaquinas.IngestManual(u,
+                "2 PATIENT: TESTE 001\nGLIC <=0,50 mg/dl\nGLI2 91 mg/dl",false));
             var txt=new InterfaceamentoMaquinas.IngestManual(u,"INTERIM REPORT\n1 PATIENT: PRO IN\nGLIC 120 mg/dl\n****\n1 PATIENT: PRO IN\nGLIC 120 mg/dl\nGLI2 91 mg/dl",false);
             api.ingestarManual(null,v,m,txt);
             assertEquals(true,api.ingestarManual(null,v,m,txt).get("reenvio"));
@@ -93,9 +95,15 @@ class MateriaisCQTest {
             assertNull(fila.gruposCq().stream().filter(x->x.exame().equals("GLI2")).findFirst().orElseThrow().referenciaSugeridaId());
             var ids=new HashSet<UUID>();
             fila.gruposCq().forEach(x->ids.add(x.leituras().getFirst().id()));
+            fila.gruposPacientes().forEach(pac -> pac.exames().forEach(x -> ids.add(x.leituras().getFirst().id())));
             var pedido=new InterfaceamentoMaquinas.ConfirmacaoPedido(u,d,"teste",true,Map.of(),Map.of(g.chave(),versao),Map.of(g.chave(),dp),Map.of(),ids,randomUUID());
             var recibo=api.conferir(null,v,m,pedido);
             assertEquals(1,recibo.cqEnviados());
+            var completo=PdfPacientesCobasTest.texto(api.pdfPacientes(null,v,m,recibo.loteId(),u,false,false).getBody());
+            assertTrue(completo.contains("GLICOSE: <= 0.50 mg/dl") && completo.contains("GLI2: 91 mg/dl"),completo);
+            assertFalse(completo.contains("PRO IN"));
+            var limpa=PdfPacientesCobasTest.texto(api.pdfPacientes(null,v,m,recibo.loteId(),u,true,true).getBody());
+            assertTrue(limpa.contains("TESTE 001") && limpa.contains("GLICOSE:") && !limpa.contains("mg/dl"),limpa);
             assertEquals(recibo,api.conferir(null,v,m,pedido));
             var retidos=api.detalhe(null,v,m,u,null).gruposCq();
             assertEquals(1,retidos.size());

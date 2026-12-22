@@ -160,60 +160,133 @@ async function cqBioWorkspace(current,request) {
     }
   }
   if(cqTab==='referencias'){
-    add(summary,'strong','Materiais e referências')
-    const tools=add(root,'div','','hx-group')
-    if(write){
-      btn(tools,'Novo material',newMaterial,true)
-      btn(tools,'Novo exame',()=>editExam())
+    const tabs=add(summary,'div','','cqb-subtabs')
+    tabs.setAttribute('role','tablist')
+    tabs.setAttribute('aria-label','Materiais e referências')
+    const sections=[
+      ['exames','Exames',showExams],
+      ['referencias','Referências',showReferences],
+      ['historico','Histórico',showHistory]
+    ]
+    const panels=sections.map(([id,label,render])=>{
+      const tab=cqButton(tabs,label,()=>activate(id))
+      const panel=add(root,'section','')
+      tab.id='cqb-tab-'+id
+      panel.id='cqb-panel-'+id
+      tab.setAttribute('role','tab')
+      tab.setAttribute('aria-controls',panel.id)
+      panel.setAttribute('role','tabpanel')
+      panel.setAttribute('aria-labelledby',tab.id)
+      panel.tabIndex=0
+      return {id,tab,panel,render}
+    })
+    function activate(id) {
+      current.bioSection=id
+      for(const item of panels){
+        const selected=item.id===id
+        item.tab.setAttribute('aria-selected',String(selected))
+        item.tab.tabIndex=selected?0:-1
+        item.panel.hidden=!selected
+        if(selected && !item.panel.childElementCount) item.render(item.panel)
+      }
     }
-    const catalogBox=add(root,'details','','hx-panel cqb-material')
-    add(catalogBox,'summary','Catálogo de exames · '+exams.length)
-    catalogBox.open=!materiais.length
-    const search=input(catalogBox,'busca','Pesquisar por nome ou código','search','',false)
-    const list=add(catalogBox,'div','')
+    tabs.onkeydown=e=>{
+      const i=panels.findIndex(item=>item.tab===e.target)
+      const n=panels.length
+      const next={ArrowRight:(i+1)%n,ArrowLeft:(i+n-1)%n,Home:0,End:n-1}[e.key]
+      if(next===undefined) return
+      e.preventDefault()
+      activate(panels[next].id)
+      panels[next].tab.focus()
+    }
+    activate(current.bioSection||'exames')
+    return
+  }
+
+  function showExams(panel) {
+    const tools=add(panel,'div','','hx-row cqb-catalog')
+    const search=input(tools,'busca','Pesquisar por nome ou código','search',current.bioSearch||'',false)
+    if(write) btn(tools,'Novo exame',()=>editExam(),true)
+    const list=add(panel,'div','')
     search.oninput=()=>{
+      current.bioSearch=search.value
+      const query=search.value.trim().toLowerCase()
       list.replaceChildren()
-      const line=table(list,['Exame','Nome do exame na máquina','Unidade','Ações'])
+      let line
       for(const e of exams) {
         const codes=codigos.filter(c=>c.exame===e.id && eligible(c,today)).map(c=>c.codigo+' · '+machineName(c.maquina)).join(', ')
-        if(!(e.nome+' '+codes).toLowerCase().includes(search.value.trim().toLowerCase())) continue
-        const cells=line([e.nome+(e.ativo?'':' · Inativo'),codes||'Sem vínculo',e.medida,''])
-        const maps=codigos.filter(c=>c.exame===e.id)
-        if(maps.length>1 || maps.some(c=>!eligible(c,today))) {
-          const history=add(cells[1],'details','')
-          add(history,'summary','Histórico de códigos')
-          for(const c of maps) add(history,'small',c.codigo+' · '+machineName(c.maquina)+' · '+period(c))
-        }
+        if(!(e.nome+' '+codes).toLowerCase().includes(query)) continue
+        line ||= table(list,['Exame','Nome do exame na máquina','Unidade',...(write?['Ações']:[])])
+        const cells=line([e.nome+(e.ativo?'':' · Inativo'),codes||'Sem vínculo',e.medida,...(write?['']:[])])
         if(write) {
-          if(e.ativo) btn(cells[3],'Editar código',()=>editExam(e))
-          btn(cells[3],e.ativo?'Inativar':'Ativar',async()=>{
+          const group=add(cells[3],'div','','hx-group')
+          if(e.ativo) btn(group,'Editar código',()=>editExam(e))
+          btn(group,e.ativo?'Inativar':'Ativar',async()=>{
             await api(cqPath('situacao-exame'),{id:e.id,revisao:e.revisao,ativo:!e.ativo})
             await cqLoad()
           })
         }
       }
+      if(!line) add(list,'p',query?'Nenhum exame encontrado.':'Nenhum exame cadastrado.','hx-panel')
     }
     search.oninput()
-    for(const m of materiais) {
-      const box=add(root,'details','','hx-panel cqb-material')
-      const head=add(box,'summary',m.nome+' · '+m.lote)
+  }
+
+  function ended(item) { return item.fim && item.fim<today }
+
+  function showReferences(panel) {
+    const active=materiais.filter(m=>!ended(m))
+    const tools=add(panel,'div','','hx-row')
+    add(tools,'strong',active.length===1?'1 material':active.length+' materiais')
+    if(write) btn(tools,'Novo material',newMaterial,true)
+    for(const m of active) {
+      const box=add(panel,'section','','hx-panel cqb-material')
+      const header=add(box,'div','','hx-row')
+      const head=add(header,'div','')
+      add(head,'strong',m.nome+' · '+m.lote)
       if(m.validade<today) add(head,'span','Validade do produto encerrada','hx-tag').dataset.state='warning'
-      add(head,'small',[m.fabricante,m.equipamento,m.canal?'PRO IN '+m.canal:'Manual','Validade '+date(m.validade).slice(3),m.fim?'Encerrado em '+date(m.fim):''].filter(Boolean).join(' · '))
-      const line=table(box,['Exame','Média','DP','Vigência','Ações'])
-      for(const r of bio.filter(r=>r.materialId===m.id)){
-        const cells=line([r.nome+' · '+r.medida,num(r.alvo),num(r.dp),period(r),''])
-        if(write && !m.fim && (!r.fim || r.fim>=today)) btn(cells[4],'Alterar parâmetros',()=>version(m,r))
+      add(head,'small',[m.fabricante,m.equipamento,m.canal?'PRO IN '+m.canal:'Manual','Validade '+date(m.validade).slice(3),m.fim?'Válido até '+date(m.fim):''].filter(Boolean).join(' · '))
+      if(write && !m.fim) btn(header,'Adicionar exame',()=>version(m))
+      const refs=bio.filter(r=>r.materialId===m.id && !ended(r))
+      if(!refs.length){
+        add(box,'p','Nenhuma referência cadastrada para este material.')
+        continue
       }
-      if(write && !m.fim) btn(box,'Adicionar exame',()=>version(m))
+      const edit=write && !m.fim
+      const line=table(box,['Exame','Média','DP','Vigência',...(edit?['Ações']:[])])
+      for(const r of refs){
+        const cells=line([r.nome+' · '+r.medida,num(r.alvo),num(r.dp),period(r),...(edit?['']:[])])
+        if(edit) btn(cells[4],'Alterar parâmetros',()=>version(m,r))
+      }
     }
-    if(!materiais.length) add(root,'p','Cadastre o material e associe os exames do catálogo.')
-    const legacy=bio.filter(r=>!r.materialId)
-    if(legacy.length){
-      const box=add(root,'details','','hx-panel cqb-material')
-      add(box,'summary','Referências anteriores · '+legacy.length)
-      for(const r of legacy) add(box,'p',cqIdentity(r)+' · '+period(r))
+    if(!active.length) add(panel,'p','Nenhum material em uso.','hx-panel')
+  }
+
+  function showHistory(panel) {
+    const byMaterial=new Map(materiais.map(m=>[m.id,m]))
+    const past=bio.filter(r=>!r.materialId || ended(r) || ended(byMaterial.get(r.materialId)||{}))
+    const lots=materiais.filter(ended)
+    const codes=codigos.filter(c=>!eligible(c,today))
+    if(past.length){
+      add(panel,'strong','Referências anteriores')
+      const line=table(panel,['Exame','Material e lote','Parâmetros','Vigência'])
+      for(const r of past){
+        const m=byMaterial.get(r.materialId)
+        line([[r.nome,r.medida].filter(Boolean).join(' · '),
+          [m?.nome||r.nivel,m?.lote||r.lote,r.equipamento].filter(Boolean).join(' · ')||'—',cqParam(r)||'—',period(r)])
+      }
     }
-    return
+    if(lots.length){
+      add(panel,'strong','Materiais encerrados')
+      const line=table(panel,['Material e lote','Fabricante','Equipamento','Vigência'])
+      for(const m of lots) line([m.nome+' · '+m.lote,m.fabricante,[m.equipamento,m.canal?'PRO IN '+m.canal:'Manual'].filter(Boolean).join(' · '),period(m)])
+    }
+    if(codes.length){
+      add(panel,'strong','Códigos anteriores e programados')
+      const line=table(panel,['Exame','Nome do exame na máquina','Equipamento','Vigência'])
+      for(const c of codes) line([exams.find(e=>e.id===c.exame)?.nome||'—',c.codigo,machineName(c.maquina),period(c)])
+    }
+    if(!panel.childElementCount) add(panel,'p','Nenhum histórico disponível.','hx-panel')
   }
 
   function measure(ref,day,origin) {

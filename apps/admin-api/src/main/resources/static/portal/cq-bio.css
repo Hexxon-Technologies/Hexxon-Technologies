@@ -4,8 +4,21 @@
 .cqb .cq-grid {align-items:end;gap:var(--hx-md)}
 .cqb-wide {grid-column:1/-1}
 .cqb-error {color:var(--hx-danger)}
-.cqb-material summary {cursor:pointer;font-weight:630}
-.cqb-material summary small {font-weight:450}
+#cqContent .hx-row + .cqb-material {margin-top:var(--hx-md)}
+.cqb-material small {display:block;margin-top:var(--hx-unit);color:var(--hx-muted)}
+.cqb-material .cqb-table {margin-bottom:0}
+.cqb-catalog {align-items:end}
+.cqb-catalog .hx-field {margin:0;flex:1 1 16rem;max-width:28rem;min-width:0}
+#cqSummary:has(.cqb-subtabs) {width:100%}
+#cqWork .cq-tools:has(.cqb-subtabs) {display:block;padding:var(--hx-sm) 0 var(--hx-md)}
+.cqb-subtabs {display:flex;gap:var(--hx-lg);border-bottom:1px solid var(--hx-line)}
+#cqSummary .cqb-subtabs button {background:transparent;color:var(--hx-muted);border:0;border-radius:0;border-bottom:2px solid transparent;padding:10px 2px;white-space:nowrap;font-weight:560}
+#cqSummary .cqb-subtabs button:hover {color:var(--hx-accent)}
+#cqSummary .cqb-subtabs button[aria-selected=true] {color:var(--hx-accent);border-bottom-color:currentColor;font-weight:650}
+@media(max-width:520px) {
+ .cqb-subtabs {gap:var(--hx-unit);justify-content:space-between}
+ #cqSummary .cqb-subtabs button {font-size:14px;padding-inline:0;min-width:0;width:auto}
+}
 .cqb-tools {align-items:end}
 .cqb-filters {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--hx-md);margin-block:var(--hx-md)}
 .cqb-table {overflow:auto;border:1px solid var(--hx-line);border-radius:var(--hx-panel-radius);margin-block:var(--hx-md);background:var(--hx-surface)}

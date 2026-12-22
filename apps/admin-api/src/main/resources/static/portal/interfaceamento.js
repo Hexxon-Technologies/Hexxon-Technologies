@@ -315,8 +315,7 @@ const interfaceamento = (() => {
       const acts = appendText(b, 'div', '')
       acts.className = 'hx-group'
       if (l.totalPacientes > 0) {
-        btn(acts, 'Baixar PDF enxuto (Pacientes)', () => downloadPatientPdf(l.loteId, false), 'primary')
-        btn(acts, 'Imprimir enxuto (Pacientes)', () => downloadPatientPdf(l.loteId, true))
+        acoesPdf(acts, l.loteId, l.dataRotina)
       }
       if (l.cqEnviados > 0) {
         btn(acts, 'Ir para Controle de Qualidade (Bioquímica) →', () => goLab('qualidade', {destino: {area: 'bioquimica'}}))
@@ -530,7 +529,7 @@ const interfaceamento = (() => {
       sendCqCheck.checked = true
       chkLab.append(sendCqCheck, document.createTextNode('Registrar PRO IN automaticamente no Controle de Qualidade (Bioquímica)'))
     } else {
-      appendText(leftBar, 'small', 'Ao conferir, o PDF enxuto de pacientes ficará pronto para download e impressão.')
+      appendText(leftBar, 'small', 'Ao conferir, você poderá imprimir a folha A4 com ou sem resultados. Use tamanho real (100%).')
     }
 
     const acts = appendText(bar, 'div', '')
@@ -625,28 +624,34 @@ const interfaceamento = (() => {
     }
   }
 
-  async function downloadPatientPdf(loteId, imprimir = false) {
+  function acoesPdf(grupo, loteId, data) {
+    btn(grupo, 'Baixar PDF de pacientes', () => downloadPatientPdf(loteId, data), 'primary')
+    btn(grupo, 'Imprimir resultados', () => downloadPatientPdf(loteId, data, true))
+    btn(grupo, 'Folha sem resultados', () => downloadPatientPdf(loteId, data, true, true))
+  }
+
+  async function downloadPatientPdf(loteId, data, imprimir = false, semResultados = false) {
     const cur = state
     if (!cur?.maquinaId) return
+    const janela = imprimir ? window.open('about:blank', '_blank') : null
+    if (janela) janela.opener = null
     try {
       const url = basePath() + '/maquinas/' + cur.maquinaId + '/lotes/' + loteId +
-        '/pdf?unidade=' + encodeURIComponent(cur.unidade) + (imprimir ? '&imprimir=true' : '')
+        '/pdf?unidade=' + encodeURIComponent(cur.unidade) + (imprimir ? '&imprimir=true' : '') +
+        (semResultados ? '&semResultados=true' : '')
       const blob = await api(url, undefined, true)
       const blobUrl = URL.createObjectURL(blob)
-      if (imprimir) {
-        const win = window.open(blobUrl, '_blank', 'noopener')
-        if (!win) {
-          const a = document.createElement('a')
-          a.href = blobUrl; a.download = 'pacientes-cobas.pdf'; a.click()
-        }
+      if (janela && !janela.closed) {
+        janela.location.replace(blobUrl)
       } else {
         const a = document.createElement('a')
         a.href = blobUrl
-        a.download = 'pacientes-cobas-' + (cur.detalhe?.hoje || 'rotina') + '.pdf'
+        a.download = (semResultados ? 'folha-sem-resultados-' : 'pacientes-cobas-') + (data || 'rotina') + '.pdf'
         a.click()
       }
       setTimeout(() => URL.revokeObjectURL(blobUrl), 60000)
     } catch (err) {
+      janela?.close()
       el('intNotice').textContent = err.message
     }
   }
@@ -745,7 +750,7 @@ const interfaceamento = (() => {
         const grp = appendText(tdAct, 'div', '')
         grp.className = 'hx-group'
         btn(grp, 'Ver detalhes', () => openHistoryPopup(l.id))
-        if (l.totalPacientes > 0) btn(grp, 'PDF enxuto', () => downloadPatientPdf(l.id, false), 'plain')
+        if (l.totalPacientes > 0) btn(grp, 'PDF de pacientes', () => downloadPatientPdf(l.id, l.dataRotina), 'plain')
       }
     } catch (err) {
       host.textContent = err.message
@@ -772,8 +777,7 @@ const interfaceamento = (() => {
       topActs.className = 'hx-group'
       topActs.style.marginBottom = '12px'
       if (l.totalPacientes > 0) {
-        btn(topActs, 'Baixar PDF enxuto (Pacientes)', () => downloadPatientPdf(l.id, false), 'primary')
-        btn(topActs, 'Imprimir enxuto', () => downloadPatientPdf(l.id, true))
+        acoesPdf(topActs, l.id, l.dataRotina)
       }
 
       const cqList = r.cq || []
