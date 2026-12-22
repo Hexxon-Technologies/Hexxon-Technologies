@@ -38,7 +38,7 @@ final class CobasMiraParser {
     private static final Pattern COBAS_BLOCO_RESULTADO = Pattern.compile(
         "^(?:10|11|03)\\s+([A-Za-z0-9_./+-]{1,40})\\s+([-+]?\\d+(?:[.,]\\d+)?)(?:\\s+([A-Za-z%/^0-9µuLdm.-]{1,24}))?(?:\\s+(.+))?$");
     private static final Pattern RESULTADO_SIMPLES = Pattern.compile(
-        "^([A-Za-z][A-Za-z0-9_./+-]{0,39})\\s+([-+]?\\d+(?:[.,]\\d+)?)(?:\\s+([A-Za-z%/^0-9µuLdm.-]{1,24}))?(?:\\s+(.+))?$");
+        "^([A-Za-z][A-Za-z0-9_./+-]{0,39})\\s+(?:(?<comparador>[<>]=?|=)\\s*)?([-+]?\\d+(?:[.,]\\d+)?)(?:\\s+([A-Za-z%/^0-9µuLdm.-]{1,24}))?(?:\\s+(.+))?$");
     private static final Pattern NUMERO = Pattern.compile("^[-+]?\\d+(?:[.,]\\d+)?$");
 
     static Resultado parse(String bruto) {
@@ -228,14 +228,17 @@ final class CobasMiraParser {
                     if (ignorarAmostraProEx) { proEx++; continue; }
                     if (ignorarAmostraErro) { erros++; continue; }
                     String exame = limparExame(mSimples.group(1));
-                    String valStr = mSimples.group(2).strip();
-                    String unidade = mSimples.group(3) == null ? "" : mSimples.group(3).strip();
-                    String flag = mSimples.group(4) == null ? "" : mSimples.group(4).strip();
-                    if (exame.isBlank() || ehErroValorOuFlag(valStr, flag) || ehErroTexto(flag)) {
+                    String comparador = mSimples.group("comparador");
+                    String valStr = mSimples.group(3);
+                    String unidade = mSimples.group(4) == null ? "" : mSimples.group(4).strip();
+                    String flag = mSimples.group(5) == null ? "" : mSimples.group(5).strip();
+                    // O CQ usa o número diretamente no cálculo. Um limite não é uma medição exata.
+                    if (exame.isBlank() || ehErroValorOuFlag(valStr, flag) || ehErroTexto(flag)
+                            || (comparador != null && (ehProIn(amostraAtual) || unidade.isEmpty()))) {
                         erros++;
                         continue;
                     }
-                    adicionar(itens, amostraAtual, exame, valStr, unidade, flag);
+                    adicionar(itens, amostraAtual, exame, valStr, unidade, flag, comparador);
                     continue;
                 }
             }
@@ -254,6 +257,11 @@ final class CobasMiraParser {
 
     private static void adicionar(List<Item> itens, String identificador, String exame,
                                   String valorTexto, String unidade, String bandeira) {
+        adicionar(itens, identificador, exame, valorTexto, unidade, bandeira, null);
+    }
+
+    private static void adicionar(List<Item> itens, String identificador, String exame,
+                                  String valorTexto, String unidade, String bandeira, String comparador) {
         String normalizado = valorTexto.replace(',', '.').strip();
         BigDecimal numero = new BigDecimal(normalizado);
         String tipo = ehProIn(identificador) ? "CQ" : "PACIENTE";
@@ -261,7 +269,8 @@ final class CobasMiraParser {
         if (un.length() > 24) un = un.substring(0, 24);
         String fl = bandeira == null ? "" : bandeira.strip();
         if (fl.length() > 32) fl = fl.substring(0, 32);
-        itens.add(new Item(tipo, identificador, exame, numero, normalizado, un, fl));
+        String exibicao = comparador == null ? normalizado : comparador + " " + normalizado;
+        itens.add(new Item(tipo, identificador, exame, numero, exibicao, un, fl));
     }
 
     private static boolean ehProEx(String texto) {

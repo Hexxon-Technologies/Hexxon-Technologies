@@ -116,4 +116,20 @@ class CobasMiraParserTest {
         assertEquals(java.util.List.of("92", "123"),
             itens.stream().map(CobasMiraParser.Item::valorTexto).toList());
     }
+
+    @Test
+    void preservaComparadorDePacienteSemConverterLimiteEmMedicaoDeControle() {
+        var itens = CobasMiraParser.parse("""
+            01 PATIENT: PRO IN
+            TGP > 24 U/l
+            13 PATIENT: 007
+            TGP > 24 U/l >SAMP LIMIT
+            GLIC <=0,50 mg/dl
+            COL < 15 mg/dl E04
+            """).itens();
+        assertEquals(java.util.List.of("> 24", "<= 0.50"),
+            itens.stream().map(CobasMiraParser.Item::valorTexto).toList());
+        assertEquals(">SAMP LIMIT", itens.get(0).bandeira());
+        assertEquals("U/l", itens.get(0).unidade());
+    }
 }
