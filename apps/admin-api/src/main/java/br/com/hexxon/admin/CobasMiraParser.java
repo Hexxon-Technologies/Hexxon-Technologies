@@ -31,6 +31,8 @@ final class CobasMiraParser {
         "(?i)^(E\\d*|ERR|ERROR|ERRO|ABORT|X|\\*+|FLAG\\s*E|NO\\s*SAMPLE|NO\\s*REAG)$");
     private static final Pattern CABECALHO_AMOSTRA = Pattern.compile(
         "(?i)^(?:SAMPLE|AMOSTRA|PACIENTE|PATIENT|ID|IDENTIFICACAO|IDENTIFICAÇÃO|CUP|TUBO)\\s*[:=#-]\\s*(.+)$");
+    private static final Pattern PACIENTE_IMPRESSAO = Pattern.compile(
+        "(?i)^(?:\\d+\\s+)?PATIENT\\s*(?:[:=#-]\\s*([^|;]*))?$");
     private static final Pattern COBAS_BLOCO_AMOSTRA = Pattern.compile(
         "^0[12]\\s+(.+)$");
     private static final Pattern COBAS_BLOCO_RESULTADO = Pattern.compile(
@@ -63,8 +65,28 @@ final class CobasMiraParser {
         boolean ignorarAmostraErro = false;
 
         for (String rawLine : limpo.split("\n")) {
-            String linha = rawLine.strip();
+            String linha = rawLine.replace("\u0000", "").replace("\uFEFF", "").strip();
             if (linha.isEmpty()) continue;
+            // A posição da impressão (inclusive 03, 10 e 11) não é um código de resultado.
+            // Cada novo bloco exige identificação própria, mesmo que chegue incompleto.
+            if (linha.equalsIgnoreCase(CobasParser.PATIENT) || linha.equalsIgnoreCase(CobasParser.QUALITY)
+                    || linha.startsWith("****") || linha.equalsIgnoreCase("COBAS MIRA")) {
+                amostraAtual = null;
+                ignorarAmostraProEx = false;
+                ignorarAmostraErro = false;
+                continue;
+            }
+            Matcher paciente = PACIENTE_IMPRESSAO.matcher(linha);
+            if (paciente.matches()) {
+                blocos++;
+                String id = paciente.group(1) == null ? "" : paciente.group(1).strip().replaceAll("\\s+", " ");
+                ignorarAmostraProEx = ehProEx(id);
+                ignorarAmostraErro = !ignorarAmostraProEx && (id.isEmpty() || id.length() > 80 || ehErroTexto(id));
+                amostraAtual = ignorarAmostraProEx || ignorarAmostraErro ? null : id;
+                if (ignorarAmostraProEx) proEx++;
+                else if (ignorarAmostraErro) erros++;
+                continue;
+            }
             if (linha.startsWith("00 ") || linha.equals("00") || linha.startsWith("H|") || linha.startsWith("L|")
                     || linha.startsWith("===") || linha.startsWith("--- COBAS") || linha.startsWith("#")) {
                 continue;
@@ -243,11 +265,13 @@ final class CobasMiraParser {
     }
 
     private static boolean ehProEx(String texto) {
-        return texto != null && PRO_EX.matcher(texto).find();
+        return texto != null && (PRO_EX.matcher(texto).find()
+            || "controle_externo".equals(CobasParser.classificarIdentificador(texto)));
     }
 
     private static boolean ehProIn(String texto) {
-        return texto != null && PRO_IN.matcher(texto).find();
+        return texto != null && (PRO_IN.matcher(texto).find()
+            || "controle_interno".equals(CobasParser.classificarIdentificador(texto)));
     }
 
     private static boolean ehErroTexto(String texto) {

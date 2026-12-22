@@ -67,4 +67,53 @@ class CobasMiraParserTest {
         assertEquals(1, res.ignoradosProEx());
         assertEquals(1, res.ignoradosErro());
     }
+
+    @Test
+    void impressaoSeparaPosicaoDoIdentificadorSemHerdarControle() {
+        var itens = CobasMiraParser.parse("""
+            PATIENT RESULTS
+            01 PATIENT: PRO IN
+            GLIC 91.2 mg/dl
+            02 PATIENT: PRO EX
+            GLIC 99.0 mg/dl
+            ****************************************
+            PATIENT RESULTS
+            13 PATIENT: 00655
+            GLIC 224 mg/dl >NORM RANGE
+            GLI2 245 mg/dl
+            03 PATIENT: 007
+            COL 198 mg/dl
+            10 PATIENT: 007
+            COL 212 mg/dl
+            11 PATIENT: 950
+            TGP 22 U/l
+            """).itens();
+        assertEquals(java.util.List.of("PRO IN", "00655", "00655", "007", "007", "950"),
+            itens.stream().map(CobasMiraParser.Item::identificador).toList());
+        assertEquals("CQ", itens.get(0).tipo());
+        assertTrue(itens.stream().skip(1).allMatch(i -> i.tipo().equals("PACIENTE")));
+        assertEquals(">NORM RANGE", itens.get(1).bandeira());
+    }
+
+    @Test
+    void naoAtribuiResultadoSemIdentificacaoAoBlocoAnterior() {
+        var itens = CobasMiraParser.parse("""
+            01 PATIENT: PRO IN
+            GLIC 92 mg/dl
+            PATIENT RESULTS
+            GLIC 199 mg/dl
+            15 PATIENT: 005
+            GLIC 123 mg/dl
+            16 PATIENT:
+            TGP 100 U/l
+            17 PATIENT: PRO EX
+            COL 100 mg/dl
+            18 PATIENT: 006
+            GLIC 90 mg/dl E04
+            CALIBRATION / QUALITY RESULTS
+            COL 131 mg/dl
+            """).itens();
+        assertEquals(java.util.List.of("92", "123"),
+            itens.stream().map(CobasMiraParser.Item::valorTexto).toList());
+    }
 }
