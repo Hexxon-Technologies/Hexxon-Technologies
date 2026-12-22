@@ -60,13 +60,13 @@ class PendenciasCQ {
         };
         return r.area().equals(area) && r.ativo() && !r.conflito() && r.conjunto()==null && !"texto".equals(r.modo())
             && dataValida(i.data()) && !i.data().isAfter(LocalDate.now()) && numero(i.valor())
-            && !i.data().isBefore(r.inicio()) && !i.data().isAfter(r.fim())
+            && !i.data().isBefore(r.inicio()) && (r.fim()==null || !i.data().isAfter(r.fim()))
             && !chave(i.exame()).isEmpty() && corresponde(i.exame(),r.nome())
             && corresponde(i.nivel(),r.nivel()) && corresponde(i.lote(),r.lote())
             && corresponde(i.equipamento(),r.equipamento())
             && (i.alvo()==null || r.alvo()!=null && i.alvo().compareTo(r.alvo())==0)
             && (i.dp()==null || r.dp()!=null && i.dp().compareTo(r.dp())==0)
-            && (i.limite()==null || r.limite()!=null && i.limite().compareTo(r.limite())==0);
+            && (r.exameId()!=null ? i.limite()!=null : i.limite()==null || r.limite()!=null && i.limite().compareTo(r.limite())==0);
     }
 
     private PortalCliente.Contexto autorizado(PortalCliente.Conta conta,UUID vinculo) {
@@ -110,7 +110,7 @@ class PendenciasCQ {
                 .filter(r->r.id().equals(d.referencia()) && compativel(i,r)).findFirst()
                 .orElseThrow(()->new Falha(BAD_REQUEST,"A referência não é compatível com a medição original."));
             var linha=new Entrada(i.data(),"LABBIO-REV-"+i.origemId(),i.valor(),null,
-                "Revisão do LabBio · "+i.origemId()+" · Avaliação Hexxon na incorporação");
+                "Revisão do LabBio · "+i.origemId()+" · Avaliação Hexxon na incorporação",ref.exameId()!=null?i.limite():null,motivo,null);
             leitura=qualidade.incorporar(c.organizacaoId(),unidade,vinculo,ref,linha);
         }
         // A chave única escolhe uma única decisão. Uma disputa reverte também a leitura.

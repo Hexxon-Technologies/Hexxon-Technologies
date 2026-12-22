@@ -73,7 +73,7 @@ final class RelatorioCQ {
             case "texto" -> "Esperado "+r.esperado();
             case "intervalo" -> valor(r.minimo())+" a "+valor(r.maximo());
             case "percentual" -> valor(r.alvo())+" ± "+valor(r.percentual())+"%";
-            default -> "Alvo "+valor(r.alvo())+" · DP "+valor(r.dp())+" · Limite "+valor(r.limite())+"%";
+            default -> "Alvo "+valor(r.alvo())+" · DP "+valor(r.dp());
         };
     }
     private static void titulo(Document doc,Color marca,String texto) {
@@ -153,7 +153,7 @@ final class RelatorioCQ {
                 refs.forEach(r->index.put(r.id(),r));
                 long n=registros.stream().filter(x->!x.sinais().isEmpty()).count();
                 titulo(doc,marca,"Medições "+registros.size()+"   /   Com sinal "+n);
-                var t=tabela(marca,new float[]{13,18,16,18,14,16,17},"Data e rodada","Controle e nível","Lotes e equipamento",
+                var t=tabela(marca,new float[]{13,18,16,18,14,16,17},"Data e rodada","Exame e material / nível","Lotes e equipamento",
                     "Referência","Resultado","Sinais e pós-CQ","Autoria e notas");
                 for (var x:registros) {
                     var a=x.atual();
@@ -163,7 +163,7 @@ final class RelatorioCQ {
                         +"% · "+x.posStatus():x.pendente()?"\nPós pendente":"";
                     String dupla=a.segundaLeitura()==null?"":"\n"+valor(a.primeiraLeitura())+" / "+valor(a.segundaLeitura())+" · "+a.segundoAutor();
                     linha(t,suave,valor(a.data())+"\n"+a.rodada(),r.nome()+"\n"+r.nivel(),r.lote()+"\n"+r.fabricante()+"\n"+r.equipamento()
-                        +(a.loteReagente()==null?"":"\nReagente "+a.loteReagente()),parametro(r)+"\nAté "+valor(r.fim()),
+                        +(a.loteReagente()==null?"":"\nReagente "+a.loteReagente()),parametro(r)+(a.cvLimite()==null?"":" · CV limite "+valor(a.cvLimite())+"%")+(r.fim()==null?"\nEm aberto":"\nAté "+valor(r.fim())),
                         (a.observado()!=null?a.observado():valor(a.valor())+" "+r.medida())+dupla
                         +(x.variacao()==null?"":"\nVariação "+valor(BigDecimal.valueOf(x.variacao()).setScale(2,java.math.RoundingMode.HALF_UP))+"%"),
                         (x.sinais().isEmpty()?"Sem sinal":String.join(", ",x.sinais()))+pos,a.autor()+" · v"+a.revisao()+"\n"+a.nota());

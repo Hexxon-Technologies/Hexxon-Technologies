@@ -78,7 +78,17 @@ class InterfaceamentoMaquinas {
 
     record LeituraPendente(UUID id, String tipo, String identificador, String exame,
                            BigDecimal valor, String valorTexto, String unidadeMedida,
-                           String bandeira, OffsetDateTime recebidoEm) {}
+                           String bandeira, OffsetDateTime recebidoEm, UUID txtId, int bloco, boolean intermediario,UUID materialEscolhido,LocalDate diaEscolhido,
+                           String posicao,LocalDate dataRotina) {
+        boolean parcialDe(LeituraPendente outro) {
+            return intermediario && !outro.intermediario && "CQ".equals(tipo) && "CQ".equals(outro.tipo)
+                && dataRotina.equals(outro.dataRotina) && identificador.equals(outro.identificador)
+                && exame.equals(outro.exame) && Objects.equals(posicao,outro.posicao)
+                && (txtId.equals(outro.txtId)?bloco<outro.bloco:!recebidoEm.isAfter(outro.recebidoEm));
+        }
+        String conjunto() { return txtId+"|"+bloco+"|"+identificador; }
+        String chave() { return tipo+"|"+("CQ".equals(tipo)?conjunto():identificador)+"|"+exame; }
+    }
 
     record GrupoExame(String chave, String identificador, String exame, String unidadeMedida,
                       UUID referenciaSugeridaId, List<LeituraPendente> leituras) {}
@@ -86,7 +96,8 @@ class InterfaceamentoMaquinas {
     record GrupoPaciente(String identificador, List<GrupoExame> exames) {}
 
     record RefBio(UUID id, String nome, String nivel, String lote, String equipamento,
-                  String medida, LocalDate inicio, LocalDate fim) {}
+                  String medida, LocalDate inicio, LocalDate fim,UUID materialId,int canal,
+                  String codigo, BigDecimal limite, BigDecimal alvo, BigDecimal dp,boolean repetida) {}
 
     record RotinaDetalhe(ConfigMaquina maquina, LocalDate hoje, boolean podeEnviarCq,
                          List<RefBio> referenciasBioquimica,
@@ -101,7 +112,8 @@ class InterfaceamentoMaquinas {
     record ConfirmacaoPedido(UUID unidade, LocalDate dataRotina, String rodada,
                              boolean enviarParaCq,
                              Map<String, UUID> escolhas,
-                             Map<String, UUID> mapeamentoCq) {}
+                             Map<String, UUID> mapeamentoCq,Map<String,BigDecimal> limites,
+                             Map<String,String> motivos,Set<UUID> previa,UUID requisicao) {}
 
     record ConfirmacaoResposta(UUID loteId, LocalDate dataRotina, int totalCq, int totalPacientes,
                                int totalExames, int cqEnviados, UUID cqGrupoId) {}
@@ -247,7 +259,7 @@ class InterfaceamentoMaquinas {
     @GetMapping("/maquinas/{id}")
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public RotinaDetalhe detalhe(@AuthenticationPrincipal PortalCliente.Conta conta, @PathVariable UUID vinculo,
-                                 @PathVariable UUID id, @RequestParam UUID unidade) {
+                                 @PathVariable UUID id, @RequestParam UUID unidade,@RequestParam(required=false) LocalDate data) {
         var area = portal.area(conta, vinculo);
         if (!area.modulosLabs().contains("manutencao_temperaturas")) {
             throw new Falha(FORBIDDEN, "Rotina indisponível para este vínculo.");
@@ -267,25 +279,16 @@ class InterfaceamentoMaquinas {
         boolean podeCq = area.modulosLabs().contains("controle_qualidade")
             && area.permissoes().contains("registrar_cq");
 
-        LocalDate hoje = LocalDate.now();
-        List<RefBio> refsBio = area.modulosLabs().contains("controle_qualidade")
-            ? db.sql("""
-                SELECT r.id, r.nome, r.nivel, r.lote, r.equipamento, r.medida, r.inicio, r.fim
-                FROM labs.cq_referencia r
-                LEFT JOIN labs.cq_exame e ON e.id=r.exame_id
-                WHERE r.organizacao_id=? AND r.unidade_id=? AND r.area='bioquimica'
-                  AND r.conjunto IS NULL AND coalesce(e.ativo, true)
-                  AND r.inicio<=? AND r.fim>=?
-                ORDER BY r.nome, r.nivel, r.inicio DESC
-                """).params(c.organizacaoId(), unidade, hoje, hoje).query(RefBio.class).list()
-            : List.of();
+        LocalDate hoje = data==null?LocalDate.now():data;
+        exigir(!hoje.isAfter(LocalDate.now()),"Confira a data da rotina.");
+        List<RefBio> refsBio = podeCq ? referenciasMaquina(id,hoje) : List.of();
 
         var pendentes = db.sql("""
             SELECT id, tipo, identificador, exame_codigo AS exame, valor, valor_texto,
-                   unidade_medida, bandeira, recebido_em
+                   unidade_medida, bandeira, recebido_em,txt_id,bloco,intermediario,material_escolhido,dia_escolhido,posicao,data_rotina
             FROM labs.interfaceamento_resultado
             WHERE organizacao_id=? AND unidade_id=? AND maquina_id=? AND status='PENDENTE'
-            ORDER BY recebido_em ASC, id ASC
+            ORDER BY recebido_em ASC,txt_id,bloco,identificador,exame_codigo,id
             """).params(c.organizacaoId(), unidade, id).query(LeituraPendente.class).list();
 
         var cqMap = new LinkedHashMap<String, List<LeituraPendente>>();
@@ -295,7 +298,7 @@ class InterfaceamentoMaquinas {
         for (var p : pendentes) {
             if ("CQ".equals(p.tipo())) {
                 totalCq++;
-                String chave = "CQ|" + p.identificador() + "|" + p.exame();
+                String chave = p.chave();
                 cqMap.computeIfAbsent(chave, k -> new ArrayList<>()).add(p);
             } else {
                 totalPac++;
@@ -307,7 +310,9 @@ class InterfaceamentoMaquinas {
         var gruposCq = new ArrayList<GrupoExame>();
         for (var entry : cqMap.entrySet()) {
             var primeiro = entry.getValue().get(0);
-            UUID refSug = sugerirReferencia(primeiro.identificador(), primeiro.exame(), mapa, refsBio);
+            var opcoes=candidatos(primeiro,refsBio);
+            boolean ambiguo=primeiro.materialEscolhido()==null && canal(primeiro.identificador())==0 && refsBio.stream().map(RefBio::materialId).distinct().count()>1;
+            UUID refSug=!ambiguo && opcoes.size()==1?opcoes.getFirst().id():null;
             gruposCq.add(new GrupoExame(entry.getKey(), primeiro.identificador(), primeiro.exame(),
                 primeiro.unidadeMedida(), refSug, entry.getValue()));
         }
@@ -327,68 +332,41 @@ class InterfaceamentoMaquinas {
         return new RotinaDetalhe(config, hoje, podeCq, refsBio, gruposCq, gruposPac, totalCq, totalPac);
     }
 
-    private static UUID sugerirReferencia(String identificador, String exame,
-                                          Map<String, String> mapa, List<RefBio> refs) {
-        if (refs.isEmpty()) return null;
-        // 1. Verifica mapeamento explícito configurado (ex.: "GLU" -> UUID ou nome do exame)
-        String alvo = mapa.getOrDefault(exame, mapa.getOrDefault(exame.toUpperCase(Locale.ROOT), ""));
-        String idNorm = normalizar(identificador);
-        String exNorm = normalizar(alvo.isBlank() ? exame : alvo);
-
-        // Se o mapeamento já guarda um UUID direto
-        if (!alvo.isBlank()) {
-            try {
-                UUID direto = UUID.fromString(alvo);
-                for (var r : refs) if (r.id().equals(direto)) return r.id();
-            } catch (IllegalArgumentException ignored) {}
-        }
-
-        RefBio melhor = null;
-        int melhorScore = 0;
-        for (var r : refs) {
-            String rNome = normalizar(r.nome());
-            String rNivel = normalizar(r.nivel());
-            int score = 0;
-            if (rNome.equals(exNorm)) score += 10;
-            else if (rNome.startsWith(exNorm) || exNorm.startsWith(rNome)) score += 6;
-            else if (rNome.contains(exNorm) || aliasCompativel(exNorm, rNome)) score += 5;
-            if (score == 0) continue;
-
-            if (!rNivel.isBlank() && (idNorm.contains(rNivel) || nivelCompativel(idNorm, rNivel))) {
-                score += 4;
-            }
-            if (score > melhorScore) {
-                melhorScore = score;
-                melhor = r;
-            }
-        }
-        return melhor == null ? null : melhor.id();
+    private List<RefBio> referenciasMaquina(UUID maquina,LocalDate data) {
+        // A linha vazia do LEFT JOIN mantém o frasco como opção mesmo sem exame mapeado.
+        return db.sql("""
+            SELECT r.id,r.nome,m.nome nivel,m.lote,m.equipamento,r.medida,r.inicio,r.fim,m.id material_id,
+                   m.canal,c.codigo,h.cv_limite limite,r.alvo,r.dp,coalesce(h.data=?,false) repetida
+            FROM labs.cq_material m
+            LEFT JOIN labs.cq_referencia r ON r.material_id=m.id AND r.inicio<=? AND (r.fim IS NULL OR r.fim>=?)
+                AND EXISTS(SELECT FROM labs.cq_exame e WHERE e.id=r.exame_id AND e.ativo)
+            LEFT JOIN labs.cq_codigo c ON c.maquina=m.maquina AND c.exame=r.exame_id
+                AND c.inicio<=? AND (c.fim IS NULL OR c.fim>=?)
+            LEFT JOIN LATERAL (
+                SELECT l.cv_limite,l.data FROM labs.cq_leitura l JOIN labs.cq_referencia v ON v.id=l.referencia
+                WHERE v.material_id=m.id AND v.exame_id=r.exame_id AND l.data<=? AND NOT l.anulada
+                AND NOT EXISTS(SELECT FROM labs.cq_leitura x WHERE x.id=l.id AND x.revisao>l.revisao)
+                ORDER BY l.data DESC,l.instante DESC LIMIT 1
+            ) h ON true
+            WHERE m.maquina=? AND m.inicio<=? AND (m.fim IS NULL OR m.fim>=?) ORDER BY m.canal,r.nome
+            """).params(data,data,data,data,data,data,maquina,data,data).query(RefBio.class).list();
     }
 
-    private static boolean aliasCompativel(String codigo, String nomeRef) {
-        return switch (codigo) {
-            case "glu", "glic", "glicose" -> nomeRef.contains("glic");
-            case "col", "chol", "colesterol" -> nomeRef.contains("colest") && !nomeRef.contains("hdl") && !nomeRef.contains("ldl");
-            case "hdl" -> nomeRef.contains("hdl");
-            case "ldl" -> nomeRef.contains("ldl");
-            case "tgl", "trig", "triglicerideos" -> nomeRef.contains("trig");
-            case "ure", "ureia" -> nomeRef.contains("ureia");
-            case "cre", "crea", "creatinina" -> nomeRef.contains("creat");
-            case "tgo", "ast" -> nomeRef.contains("tgo") || nomeRef.contains("ast");
-            case "tgp", "alt" -> nomeRef.contains("tgp") || nomeRef.contains("alt");
-            case "acu", "acur", "au" -> nomeRef.contains("urico");
-            case "ggt", "gama" -> nomeRef.contains("ggt") || nomeRef.contains("gama");
-            case "fal", "alp" -> nomeRef.contains("fosfatase") || nomeRef.contains("fal");
-            default -> false;
+    static int canal(String texto) {
+        return switch(texto.strip().toUpperCase(Locale.ROOT).replaceAll("[ _-]+"," ")) {
+            case "PRO IN","PROIN" -> 0;
+            case "PRO IN 1","PRO IN N1","PROIN 1" -> 1;
+            case "PRO IN 2","PRO IN N2","PROIN 2" -> 2;
+            default -> -1;
         };
     }
 
-    private static boolean nivelCompativel(String idNorm, String nivelNorm) {
-        if ((idNorm.contains("n1") || idNorm.contains("nivel 1") || idNorm.contains("normal"))
-                && (nivelNorm.contains("1") || nivelNorm.contains("normal"))) return true;
-        if ((idNorm.contains("n2") || idNorm.contains("nivel 2") || idNorm.contains("patol"))
-                && (nivelNorm.contains("2") || nivelNorm.contains("patol"))) return true;
-        return false;
+    static List<RefBio> candidatos(LeituraPendente p,List<RefBio> refs) {
+        int n=canal(p.identificador());
+        if(p.intermediario() || n<0) return List.of();
+        return refs.stream().filter(r->(n==0 || r.canal()==n) && r.codigo()!=null
+            && (p.materialEscolhido()==null || p.materialEscolhido().equals(r.materialId()))
+            && r.codigo().equalsIgnoreCase(p.exame().strip()) && r.medida().equalsIgnoreCase(p.unidadeMedida().strip())).toList();
     }
 
     private static String normalizar(String s) {
@@ -436,27 +414,50 @@ class InterfaceamentoMaquinas {
     }
 
     Map<String, Object> gravarTxtEResultados(MaquinaRow m, String conteudo, String origem, String ip) {
+        db.sql("SELECT id FROM labs.interfaceamento_maquina WHERE id=? FOR UPDATE").param(m.id()).query(UUID.class).single();
         var parsed = CobasMiraParser.parse(conteudo);
         UUID txtId = UUID.randomUUID();
+        String fonte=parsed.itens().stream().anyMatch(i->"CQ".equals(i.tipo()))?sha256(conteudo):null;
         LocalDate hoje = LocalDate.now();
-        db.sql("""
+        int gravados=db.sql("""
             INSERT INTO labs.interfaceamento_txt
               (id, maquina_id, organizacao_id, unidade_id, data_rotina, conteudo, origem,
-               total_blocos, ignorados_pro_ex, ignorados_erro)
-            VALUES (?,?,?,?,?,?,?,?,?,?)
+               total_blocos, ignorados_pro_ex, ignorados_erro,fonte_cq)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(maquina_id,data_rotina,fonte_cq) DO NOTHING
             """).params(txtId, m.id(), m.organizacaoId(), m.unidadeId(), hoje, conteudo, origem,
-                parsed.totalBlocos(), parsed.ignoradosProEx(), parsed.ignoradosErro()).update();
+                parsed.totalBlocos(), parsed.ignoradosProEx(), parsed.ignoradosErro(),fonte).update();
+        if(gravados==0) {
+            var anterior=db.sql("SELECT id FROM labs.interfaceamento_txt WHERE maquina_id=? AND data_rotina=? AND fonte_cq=?")
+                .params(m.id(),hoje,fonte).query(UUID.class).single();
+            return Map.of("ok",true,"txtId",anterior,"resultadosAceitos",0,"reenvio",true,"ignoradosProEx",0,"ignoradosErro",0);
+        }
 
+        // Não casar por posição isolada. Somente um complemento inequívoco, com o mesmo
+        // identificador, código, unidade, bandeira e valor, substitui o parcial.
         for (var item : parsed.itens()) {
             db.sql("""
                 INSERT INTO labs.interfaceamento_resultado
                   (id, maquina_id, txt_id, organizacao_id, unidade_id, data_rotina,
-                   tipo, identificador, exame_codigo, valor, valor_texto, unidade_medida, bandeira, status)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'PENDENTE')
+                   tipo, identificador, exame_codigo, valor, valor_texto, unidade_medida, bandeira, status,bloco,intermediario,posicao)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'PENDENTE',?,?,?)
                 """).params(UUID.randomUUID(), m.id(), txtId, m.organizacaoId(), m.unidadeId(), hoje,
                     item.tipo(), item.identificador(), item.exame(), item.valor(), item.valorTexto(),
-                    item.unidade(), item.bandeira()).update();
+                    item.unidade(), item.bandeira(),item.bloco(),item.intermediario(),item.posicao()).update();
         }
+
+        if(fonte!=null) db.sql("""
+            WITH pares AS (
+              SELECT a.id parcial,b.id final_id,count(*) OVER (PARTITION BY a.id) AS finais,
+                     count(*) OVER (PARTITION BY b.id) AS parciais
+              FROM labs.interfaceamento_resultado a JOIN labs.interfaceamento_resultado b
+                ON a.maquina_id=b.maquina_id AND a.data_rotina=b.data_rotina AND a.posicao=b.posicao
+                AND a.identificador=b.identificador AND a.exame_codigo=b.exame_codigo
+                AND a.valor=b.valor AND a.unidade_medida=b.unidade_medida AND a.bandeira=b.bandeira
+              WHERE a.intermediario AND NOT b.intermediario AND b.txt_id=? AND a.status='PENDENTE'
+                AND a.tipo='CQ' AND b.tipo='CQ' AND (a.txt_id<>b.txt_id OR a.bloco<b.bloco))
+            UPDATE labs.interfaceamento_resultado SET status='DESCARTADO',complementado_por=pares.final_id
+            FROM pares WHERE id=pares.parcial AND finais=1 AND parciais=1
+            """).param(txtId).update();
 
         db.sql("""
             UPDATE labs.interfaceamento_maquina
@@ -473,6 +474,25 @@ class InterfaceamentoMaquinas {
         );
     }
 
+    record RevisaoParcial(UUID unidade,UUID leitura,String motivo) {}
+
+    @PostMapping("/maquinas/{id}/revisar-parcial")
+    @Transactional
+    public Map<String,Boolean> revisarParcial(@AuthenticationPrincipal PortalCliente.Conta conta,
+            @PathVariable UUID vinculo,@PathVariable UUID id,@RequestBody RevisaoParcial d) {
+        var c=rotinas.qualidade(conta,vinculo,d.unidade(),"registrar_cq");
+        rotinas.acesso(conta,vinculo,"equipamentos");
+        buscarMaquina(c.organizacaoId(),d.unidade(),id);
+        db.sql("SELECT id FROM labs.interfaceamento_maquina WHERE id=? FOR UPDATE").param(id).query(UUID.class).single();
+        int n=db.sql("""
+            UPDATE labs.interfaceamento_resultado SET status='DESCARTADO',revisado_por=?,revisado_em=now(),justificativa_parcial=?
+            WHERE organizacao_id=? AND unidade_id=? AND maquina_id=? AND id=? AND tipo='CQ'
+              AND status='PENDENTE' AND intermediario
+            """).params(vinculo,Qualidade.texto(d.motivo(),240,true),c.organizacaoId(),d.unidade(),id,d.leitura()).update();
+        exigir(n==1,"O relatório intermediário mudou. Atualize a rotina.");
+        return Map.of("ok",true);
+    }
+
     @PostMapping("/maquinas/{id}/conferir")
     @Transactional
     public ConfirmacaoResposta conferir(@AuthenticationPrincipal PortalCliente.Conta conta,
@@ -486,12 +506,20 @@ class InterfaceamentoMaquinas {
         rotinas.validarUnidade(rotinas.unidades(c), d.unidade());
         var m = buscarMaquina(c.organizacaoId(), d.unidade(), id);
 
+        db.sql("SELECT id FROM labs.interfaceamento_maquina WHERE id=? FOR UPDATE").param(id).query(UUID.class).single();
+        if(d.requisicao()!=null) {
+            var recibo=db.sql("""
+                SELECT id lote_id,data_rotina,total_cq,total_pacientes,total_exames,cq_enviados,cq_grupo_id
+                FROM labs.interfaceamento_lote WHERE id=? AND maquina_id=? AND conferido_por=?
+                """).params(d.requisicao(),id,vinculo).query(ConfirmacaoResposta.class).optional();
+            if(recibo.isPresent()) return recibo.get();
+        }
         var pendentes = db.sql("""
             SELECT id, tipo, identificador, exame_codigo AS exame, valor, valor_texto,
-                   unidade_medida, bandeira, recebido_em
+                   unidade_medida, bandeira, recebido_em,txt_id,bloco,intermediario,material_escolhido,dia_escolhido,posicao,data_rotina
             FROM labs.interfaceamento_resultado
             WHERE organizacao_id=? AND unidade_id=? AND maquina_id=? AND status='PENDENTE'
-            ORDER BY recebido_em ASC, id ASC
+            ORDER BY recebido_em ASC,txt_id,bloco,identificador,exame_codigo,id
             FOR UPDATE
             """).params(c.organizacaoId(), d.unidade(), id).query(LeituraPendente.class).list();
 
@@ -501,19 +529,23 @@ class InterfaceamentoMaquinas {
         var mapaCq = d.mapeamentoCq() == null ? Map.<String, UUID>of() : d.mapeamentoCq();
         LocalDate dataRotina = d.dataRotina() != null ? d.dataRotina() : LocalDate.now();
         exigir(!dataRotina.isAfter(LocalDate.now()), "A data da rotina não pode ser futura.");
-        String rodada = (d.rodada() == null || d.rodada().isBlank()) ? m.nome() : texto(d.rodada(), 48);
 
         var grupos = new LinkedHashMap<String, List<LeituraPendente>>();
         for (var p : pendentes) {
-            String chave = p.tipo() + "|" + p.identificador() + "|" + p.exame();
+            String chave = p.chave();
             grupos.computeIfAbsent(chave, k -> new ArrayList<>()).add(p);
         }
 
-        UUID loteId = UUID.randomUUID();
+        exigir(d.previa()!=null && d.previa().equals(new HashSet<>(pendentes.stream().map(LeituraPendente::id).toList())),
+            "A fila mudou. Atualize e confira os resultados.");
+        UUID loteId = d.requisicao()==null?UUID.randomUUID():d.requisicao();
+
+        var materiaisEscolhidos=new HashMap<String,UUID>();
         boolean podeCq = d.enviarParaCq()
             && area.modulosLabs().contains("controle_qualidade")
             && area.permissoes().contains("registrar_cq");
 
+        var destinos=podeCq?referenciasMaquina(id,dataRotina):List.<RefBio>of();
         Map<UUID, Qualidade.Referencia> refsById = new HashMap<>();
         if (podeCq) {
             for (var r : qualidade.referencias(conta, vinculo, d.unidade())) {
@@ -540,6 +572,7 @@ class InterfaceamentoMaquinas {
         for (var entry : grupos.entrySet()) {
             String chave = entry.getKey();
             var lista = entry.getValue();
+            if ("CQ".equals(lista.getFirst().tipo()) && (!podeCq || mapaCq.get(chave)==null)) continue;
             LeituraPendente escolhido;
             if (lista.size() == 1) {
                 escolhido = lista.get(0);
@@ -559,16 +592,31 @@ class InterfaceamentoMaquinas {
                 totalCq++;
                 UUID refId = mapaCq.get(chave);
                 if (podeCq && refId != null) {
+                    exigir(pendentes.stream().noneMatch(p->p.parcialDe(escolhido)),
+                        "Revise o relatório intermediário pendente antes de confirmar "+escolhido.exame()+".");
                     var ref = refsById.get(refId);
                     exigir(ref != null, "Referência de Bioquímica indisponível para " + escolhido.exame() + ".");
-                    exigir(!dataRotina.isBefore(ref.inicio()) && !dataRotina.isAfter(ref.fim()),
+                    exigir(!dataRotina.isBefore(ref.inicio()) && (ref.fim()==null || !dataRotina.isAfter(ref.fim())),
                         "A data da rotina está fora da vigência da referência " + ref.nome() + " (" + ref.nivel() + ").");
+                    exigir(escolhido.diaEscolhido()==null || dataRotina.equals(escolhido.diaEscolhido()),
+                        "A data deve coincidir com a primeira confirmação deste conjunto.");
+                    exigir(candidatos(escolhido,destinos).stream().anyMatch(r->refId.equals(r.id())),
+                        "Destino incompatível ou alterado. Confira código, unidade e material.");
+                    UUID outro=materiaisEscolhidos.putIfAbsent(escolhido.conjunto(),ref.materialId());
+                    exigir(outro==null || outro.equals(ref.materialId()),"Use um único material para o conjunto.");
+                    if(outro==null) db.sql("""
+                        UPDATE labs.interfaceamento_resultado SET material_escolhido=?,dia_escolhido=?
+                        WHERE maquina_id=? AND txt_id=? AND bloco=? AND identificador=? AND tipo='CQ' AND status='PENDENTE'
+                        """).params(ref.materialId(),dataRotina,id,escolhido.txtId(),escolhido.bloco(),escolhido.identificador()).update();
                     cqRefId = ref.id();
                     cqRefNome = ref.nome() + " · " + ref.nivel();
                     String nota = "Interfaceamento " + m.nome() + " (" + escolhido.identificador() + " · " + escolhido.exame() + ")";
+                    if(!escolhido.bandeira().isBlank()) nota+=" · "+escolhido.bandeira();
+                    if(nota.length()>240) nota=nota.substring(0,240);
                     cqLeituraId = qualidade.incorporarComGrupo(
                         c.organizacaoId(), d.unidade(), vinculo, ref,
-                        new Qualidade.Entrada(dataRotina, rodada, escolhido.valor(), null, nota),
+                        new Qualidade.Entrada(dataRotina, "MIRA-"+escolhido.id(), escolhido.valor(), null, nota,
+                            d.limites()==null?null:d.limites().get(chave),d.motivos()==null?null:d.motivos().get(chave),null),
                         cqGrupoId
                     );
                     cqEnviados++;
@@ -617,6 +665,7 @@ class InterfaceamentoMaquinas {
             }
         }
 
+        exigir(totalExames+cqEnviados>0,"Nenhum destino válido. Os resultados permanecem na fila.");
         var resumoPacientes = new ArrayList<Map<String, Object>>();
         for (var e : resumoPacientesMap.entrySet()) {
             resumoPacientes.add(Map.of("identificador", e.getKey(), "exames", e.getValue()));

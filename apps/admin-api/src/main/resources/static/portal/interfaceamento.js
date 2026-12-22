@@ -216,6 +216,7 @@ const interfaceamento = (() => {
     cur.maquinaId = id
     cur.escolhas = {}
     cur.mapeamentoCq = {}
+    cur.dataCQ=null
     cur.ultimoLote = null
     activeTab = 'rotina'
     el('intListView').hidden = true
@@ -274,8 +275,10 @@ const interfaceamento = (() => {
     const seq = ++reqSeq
     if (showLoading) el('intTabContent').textContent = 'Carregando rotina…'
     try {
-      const data = await api(basePath() + '/maquinas/' + cur.maquinaId + '?unidade=' + encodeURIComponent(cur.unidade))
+      const data = await api(basePath() + '/maquinas/' + cur.maquinaId + '?unidade=' + encodeURIComponent(cur.unidade)+(cur.dataCQ?'&data='+cur.dataCQ:''))
       if (seq !== reqSeq || state !== cur || cur.maquinaId !== data.maquina.id) return
+      const fila=JSON.stringify([...data.gruposCq,...data.gruposPacientes.flatMap(p=>p.exames)].flatMap(g=>g.leituras.map(l=>l.id)))
+      if(cur.fila!==fila){cur.requisicao=null;cur.fila=fila}
       cur.detalhe = data
       setCrumb(data.maquina.nome)
       renderMachineHeader(data.maquina)
@@ -348,6 +351,15 @@ const interfaceamento = (() => {
       return
     }
 
+    const dia=cqField(host,'dataRotina','Data da rotina','date',data.hoje)
+    dia.parentElement.className='hx-field'
+    dia.max=cur.hoje
+    dia.onchange=()=>{
+      if(!dia.value || !dia.checkValidity()) return
+      cur.dataCQ=dia.value
+      cur.materiais={};cur.limites={};cur.motivos={};cur.requisicao=null
+      refreshMachine(true)
+    }
     // 1. CONTROLE DE QUALIDADE (PRO IN)
     const cqSec = appendText(host, 'section', '')
     cqSec.className = 'hx-panel'
@@ -356,12 +368,36 @@ const interfaceamento = (() => {
     appendText(cqHead, 'h3', 'Controle de Qualidade (PRO IN)')
     appendText(cqHead, 'span', data.gruposCq.length + (data.gruposCq.length === 1 ? ' exame' : ' exames')).className = 'hx-tag'
 
+    cur.mapeamentoCq={}
     if (!data.gruposCq.length) {
       appendText(cqSec, 'p', 'Nenhum resultado de PRO IN pendente no momento.')
     } else {
+      cur.materiais ??= {}
+      cur.limites ??= {}
+      cur.motivos ??= {}
+      const conjuntos=new Set()
+      const selecionados=new Set()
       for (const g of data.gruposCq) {
-        if (!cur.mapeamentoCq[g.chave] && g.referenciaSugeridaId) {
-          cur.mapeamentoCq[g.chave] = g.referenciaSugeridaId
+        const l=g.leituras[0]
+        const conjunto=g.chave.slice(0,g.chave.lastIndexOf('|'))
+        const canal=g.identificador.trim().toUpperCase().replace(/[ _-]+/g,' ').match(/^PRO ?IN(?: N?([12]))?$/)
+        const candidatos=data.referenciasBioquimica.filter(r=>canal && (!l.materialEscolhido || l.materialEscolhido===r.materialId) && (!canal[1] || +canal[1]===r.canal))
+        const materiais=new Map(candidatos.map(r=>[r.materialId,r.nivel+' · Lote '+r.lote]))
+        if (!conjuntos.has(conjunto) && data.podeEnviarCq && !l.intermediario) {
+          conjuntos.add(conjunto)
+          const label=appendText(cqSec,'label',g.identificador+' · Material do conjunto')
+          label.className='hx-field'
+          const select=appendText(label,'select','')
+          if(materiais.size!==1) select.add(new Option(materiais.size?'Escolha o material':'Sem material compatível',''))
+          for(const [id,nome] of materiais) select.add(new Option(nome,id))
+          if(l.materialEscolhido) select.disabled=true
+          if(materiais.size===1) cur.materiais[conjunto]=select.value
+          else select.value=cur.materiais[conjunto] || ''
+          select.onchange=()=>{
+            cur.materiais[conjunto]=select.value
+            for(const x of data.gruposCq) if(x.chave.startsWith(conjunto+'|')) delete cur.limites[x.chave]
+            renderRotinaTab(data)
+          }
         }
         const card = appendText(cqSec, 'article', '')
         card.className = 'int-cq-item'
@@ -377,6 +413,7 @@ const interfaceamento = (() => {
           const line = appendText(left, 'div', '')
           line.style.marginTop = '6px'
           appendText(line, 'span', l.valorTexto + (l.unidadeMedida ? ' ' + l.unidadeMedida : '')).className = 'int-single-pill'
+          if(l.bandeira) appendText(line,'small',l.bandeira)
           appendText(line, 'small', '  Recebido às ' + fmtTime(l.recebidoEm))
         } else {
           renderDuplicateBox(left, g)
@@ -384,15 +421,58 @@ const interfaceamento = (() => {
 
         const right = appendText(grid, 'div', '')
         if (data.podeEnviarCq) {
-          const lab = appendText(right, 'label', 'Destino no CQ Bioquímica')
-          lab.className = 'hx-field'
-          const sel = appendText(lab, 'select', '')
-          sel.add(new Option('Não enviar ao CQ agora', ''))
-          for (const r of data.referenciasBioquimica) {
-            sel.add(new Option([r.nome, r.nivel, 'Lote ' + r.lote].filter(Boolean).join(' · '), r.id))
+          const opcoes=candidatos.filter(r=>r.materialId===cur.materiais[conjunto] &&
+            r.codigo?.toUpperCase()===g.exame.trim().toUpperCase() && r.medida.toUpperCase()===g.unidadeMedida.trim().toUpperCase())
+          if(l.intermediario) {
+            appendText(right,'small','Intermediário pendente · aguarde o relatório final ou revise a divergência.')
+            for(const parcial of g.leituras) btn(right,'Revisar parcial de '+parcial.valorTexto,()=>{
+              const dlg=el('intDialog'), body=el('intDialogBody')
+              el('intDialogTitle').textContent='Revisar relatório intermediário'
+              el('intDialogSub').textContent=g.identificador+' · '+g.exame+' · '+parcial.valorTexto+' '+parcial.unidadeMedida
+              el('intDialogError').textContent=''
+              body.replaceChildren()
+              appendText(body,'p','Encerrar este parcial mantém o original no TXT. Nenhuma medição será criada por esta ação.')
+              const motivo=cqField(body,'motivo','Justificativa','text','',240)
+              motivo.parentElement.className='hx-field'
+              const save=btn(body,'Encerrar parcial',async()=>{
+                if(!motivo.reportValidity()) return
+                save.disabled=true
+                try {
+                  await api(basePath()+'/maquinas/'+cur.maquinaId+'/revisar-parcial',{unidade:cur.unidade,leitura:parcial.id,motivo:motivo.value})
+                  dlg.close()
+                  await refreshMachine(true)
+                } catch(e){el('intDialogError').textContent=e.message}
+                finally {save.disabled=false}
+              },'primary')
+              dlg.showModal()
+            })
           }
-          sel.value = cur.mapeamentoCq[g.chave] || ''
-          sel.onchange = () => { cur.mapeamentoCq[g.chave] = sel.value || null }
+          else if(data.gruposCq.some(x=>x.exame===g.exame && x.identificador===g.identificador &&
+            x.leituras.some(a=>a.intermediario && a.posicao===l.posicao && a.dataRotina===l.dataRotina &&
+              (a.txtId===l.txtId?a.bloco<l.bloco:a.recebidoEm<=l.recebidoEm))))
+            appendText(right,'small','Retido · revise a divergência com o relatório intermediário.')
+          else if(l.diaEscolhido && l.diaEscolhido!==data.hoje) appendText(right,'small','Retido · selecione a data do conjunto '+localDate(l.diaEscolhido))
+          else if(opcoes.length!==1) appendText(right,'small','Retido · confira material, vigência, nome na máquina e unidade.')
+          else {
+            const r=opcoes[0]
+            cur.mapeamentoCq[g.chave]=r.id
+            appendText(right,'strong',r.nome+' — '+r.nivel)
+            appendText(right,'small','Alvo '+cqNumber(r.alvo)+' · DP '+cqNumber(r.dp)+' · '+r.medida)
+            cur.destinos??={}
+            if(cur.destinos[g.chave]!==r.id) delete cur.limites[g.chave]
+            cur.destinos[g.chave]=r.id
+            const cv=cqField(right,'limite','CV limite (%)','number',cur.limites[g.chave]??r.limite??'')
+            cv.parentElement.className='hx-field'
+            cv.min=0
+            cv.oninput=()=>{cur.limites[g.chave]=cv.value}
+            cv.oninput()
+            if(r.repetida || selecionados.has(r.id)){
+              const motivo=cqField(right,'motivo','Nova dosagem · justificativa','text',cur.motivos[g.chave]||'',240)
+              motivo.parentElement.className='hx-field'
+              motivo.oninput=()=>{cur.motivos[g.chave]=motivo.value}
+            }
+            selecionados.add(r.id)
+          }
         } else {
           appendText(right, 'small', 'Seu vínculo não possui permissão para gravar diretamente no CQ.')
         }
@@ -493,7 +573,7 @@ const interfaceamento = (() => {
     // Verifica se todas as duplicatas foram escolhidas
     const faltando = []
     for (const g of data.gruposCq) {
-      if (g.leituras.length > 1 && !cur.escolhas[g.chave]) faltando.push(g.chave)
+      if (enviarParaCq && cur.mapeamentoCq[g.chave] && g.leituras.length > 1 && !cur.escolhas[g.chave]) faltando.push(g.chave)
     }
     for (const p of data.gruposPacientes) {
       for (const ex of p.exames) {
@@ -513,7 +593,13 @@ const interfaceamento = (() => {
 
     const mapaCqLimpo = {}
     for (const [k, v] of Object.entries(cur.mapeamentoCq)) {
-      if (v) mapaCqLimpo[k] = v
+      if (v && enviarParaCq) {
+        if(cur.limites[k]==='' || !Number.isFinite(+cur.limites[k]) || +cur.limites[k]<0){
+          el('intNotice').textContent='Preencha o CV limite de cada resultado antes de conferir.'
+          return
+        }
+        mapaCqLimpo[k]=v
+      }
     }
 
     try {
@@ -523,10 +609,15 @@ const interfaceamento = (() => {
         rodada: data.maquina.nome,
         enviarParaCq,
         escolhas: cur.escolhas,
-        mapeamentoCq: mapaCqLimpo
+        mapeamentoCq: mapaCqLimpo,
+        limites:Object.fromEntries(Object.keys(mapaCqLimpo).map(k=>[k,+cur.limites[k]])),
+        motivos:cur.motivos,
+        requisicao:cur.requisicao ??= crypto.randomUUID(),
+        previa:[...data.gruposCq,...data.gruposPacientes.flatMap(p=>p.exames)].flatMap(g=>g.leituras.map(l=>l.id))
       })
       cur.escolhas = {}
       cur.mapeamentoCq = {}
+      cur.requisicao=null
       cur.ultimoLote = resp
       await refreshMachine(true)
     } catch (err) {
@@ -841,7 +932,7 @@ const interfaceamento = (() => {
           unidade: cur.unidade, conteudo: ta.value, simulacao: false
         })
         ta.value = ''
-        el('intNotice').textContent = 'TXT processado: ' + r.resultadosAceitos + ' resultado(s) válido(s) enviado(s) para a Rotina.'
+        el('intNotice').textContent = r.reenvio?'TXT idêntico já recebido nesta data. Confira a rotina ou registre uma nova dosagem manualmente.':'TXT processado · ' + r.resultadosAceitos + ' resultado(s) válido(s) enviado(s) para a Rotina.'
         switchTab('rotina')
       } catch (err) { el('intNotice').textContent = err.message }
     }, 'primary')

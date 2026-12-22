@@ -30,6 +30,7 @@ function cqSelect(select,items) {
 function suspendCQ() {
   cqRequest++
   cqState=null
+  document.querySelectorAll('dialog.cqb').forEach(d=>d.close())
   cq('Dialog').close()
   for (const id of ['Fields','Content','Summary','Ref','Error','Scope']) cq(id).replaceChildren()
   cq('Tabs').hidden=cq('Work').hidden=true
@@ -76,9 +77,13 @@ function cqExpand(open) {
 }
 function cqSetArea(area) {
   cqActiveArea=area
+  for(const b of cqTabs) {
+    b.hidden=area==='bioquimica' && !['medicoes','referencias'].includes(b.dataset.cq)
+    if(b.dataset.cq==='referencias') b.textContent=area==='bioquimica'?'Materiais e referências':'Referências'
+  }
   cq('Sed').hidden=area!=='uroanalise'
   cq('Bio').hidden=area!=='hematologia'
-  cq('Exams').hidden=area!=='bioquimica'
+  cq('Exams').hidden=true
   byId('crumb').textContent=labsViews.qualidade+' / '+cqAreas[area]
   for (const button of cq('Nav').children) {
     if (button.dataset.area===area) button.setAttribute('aria-current','location')
@@ -92,7 +97,7 @@ for (const [area,name] of Object.entries(cqAreas)) {
     if (area!==cqActiveArea || cqTab==='documentos') {
       cqSetArea(area)
       cqState.selected=null
-      cqSwitch(['bio','sed','exames','documentos'].includes(cqTab)?'medicoes':cqTab)
+      cqSwitch(area==='bioquimica'||['serie','bio','sed','exames','documentos'].includes(cqTab)?'medicoes':cqTab)
     }
     byId('viewTitle').focus({preventScroll:true})
     window.scrollTo(0,0)
@@ -107,7 +112,7 @@ function cqIdentity(r) {
 function cqParam(r) {
   const value=cqNumber
   switch (r.modo) {
-    case 'desvio':return 'Alvo '+value(r.alvo)+' · DP '+value(r.dp)+' · Limite CV '+value(r.limite)+'%'
+    case 'desvio':return 'Alvo '+value(r.alvo)+' · DP '+value(r.dp)+ (r.limite==null?'':' · Limite CV '+value(r.limite)+'%')
     case 'percentual':return 'Alvo '+value(r.alvo)+' ± '+value(r.percentual)+'%'
     case 'intervalo':return value(r.minimo)+' a '+value(r.maximo)
     case 'texto':return 'Esperado · '+r.esperado
@@ -118,6 +123,8 @@ async function cqLoad(selected,message='') {
   const request=++cqRequest
   const current=cqState
   const area=cqActiveArea
+  cq('Work').classList.remove('cqb-daily')
+  cq('Content').classList.remove('cqb-content')
   cq('Content').textContent='Carregando…'
   cq('Summary').replaceChildren()
   cq('Ref').replaceChildren()
@@ -126,6 +133,10 @@ async function cqLoad(selected,message='') {
   cq('Pncq').hidden=cq('Set').hidden=cq('Group').hidden=cq('Print').hidden=cq('Create').hidden=cq('Export').hidden=cq('Import').hidden=true
   cqNotice(message)
   try {
+    if(area==='bioquimica' && ['medicoes','referencias'].includes(cqTab)) {
+      await cqBioWorkspace(current,request)
+      return
+    }
     if (cqTab==='deriva') {
       current.ref=current.series=null
       triagem.deriva(cq('Content'),current,area)
@@ -319,7 +330,8 @@ function cqRender() {
   cq('Create').textContent=creating?'+ Nova referência':'+ Nova medição'
   cq('Create').onclick=()=>creating?cqEdit('ref'):cqPrepareEntry('new')
   cq('Import').hidden=!cqCan('importar') || creating || !!ref.conjunto || !ref.ativo
-  cq('Group').hidden=!register || !refs.some(r=>r.ativo)
+  if(cqActiveArea==='bioquimica') cq('Create').hidden=true
+  cq('Group').hidden=cqActiveArea==='bioquimica' || !register || !refs.some(r=>r.ativo)
   cq('Print').hidden=cq('Export').hidden=!series?.resultados.length
   if (!ref && refs.length) {
     cqAdd(root,'p','Há mais de uma referência nesta área. Selecione a série para consultar ou registrar medições.')
@@ -340,7 +352,7 @@ function cqRender() {
       cqButton(head,'Ver medições',()=>{cqState.selected=r.id; cqSwitch('medicoes')})
       cqAdd(box,'p','Lote '+r.lote+' · '+cqParam(r)+' '+r.medida+(r.equipamento?' · '+r.equipamento:''))
       if (r.fabricante) cqAdd(box,'small',r.fabricante)
-      cqAdd(box,'small',localDate(r.inicio)+' a '+localDate(r.fim)+' · '+r.autor+' · '+cqTime(r.criadaEm))
+      cqAdd(box,'small',localDate(r.inicio)+' a '+(r.fim?localDate(r.fim):'em aberto')+' · '+r.autor+' · '+cqTime(r.criadaEm))
       const validity=cqAdd(box,'span',state.hoje>r.fim?'Vencida':state.hoje<r.inicio?'Futura':'Vigente','hx-tag')
       if (state.hoje>r.fim) validity.dataset.state='warning'
       cqWarnings(box,r,state.hoje)
@@ -356,7 +368,7 @@ function cqRender() {
   cqAdd(cq('Summary'),'p',byId('company').textContent+' · '+(period || 'Todo o histórico'),'cq-print')
   cqAdd(cq('Summary'),'small',cqAreas[ref.area]+' · '+cqIdentity(ref))
   cqAdd(cq('Summary'),'strong',cqParam(ref)+' '+ref.medida)
-  cqAdd(cq('Summary'),'small','Vigência de '+localDate(ref.inicio)+' a '+localDate(ref.fim))
+  cqAdd(cq('Summary'),'small','Vigência de '+localDate(ref.inicio)+' a '+(ref.fim?localDate(ref.fim):'em aberto'))
   cqWarnings(cq('Summary'),ref,state.hoje)
   const rows=series.resultados
   const stats=cqAdd(root,'div','','cq-stats')
@@ -856,14 +868,15 @@ function cqEdit(kind,row) {
       if (version.importacaoId) cqAdd(label,'small','Envio '+version.importacaoId.slice(0,8))
       cqAdd(label,'small',version.autor+' · '+cqTime(version.instante))
       if (version.sinaisGravados!=null) cqAdd(label,'small',version.sinaisGravados.split(',').join(' · ') || 'Sem sinal')
-      if (version.posData) cqAdd(label,'p',cqPost(version,version.posCv<=ref.limite?'APROVADO':'REPROVADO'))
+      if (version.posData) cqAdd(label,'p',cqPost(version,version.posCv<=(version.cvLimite??ref.limite)?'APROVADO':'REPROVADO'))
       if (version.motivo) cqAdd(label,'p','Motivo · '+version.motivo)
       if (version.nota) cqAdd(label,'p',version.nota)
     }
   } else if (kind==='import') {
     submit.disabled=true
     cqAdd(fields,'p','Arquivo UTF-8 com até 500 linhas. Use ponto e vírgula para separar campos e datas no formato AAAA-MM-DD.')
-    cqButton(fields,'Baixar modelo',()=>cqDownload([['data','rodada','resultado','nota']],'modelo-cq.csv'))
+    if(ref.exameId) cqAdd(fields,'small','Informe cv_limite em % e, na repetição, preencha justificativa.')
+    cqButton(fields,'Baixar modelo',()=>cqDownload([ref.exameId?['data','rodada','resultado','nota','cv_limite','justificativa']:['data','rodada','resultado','nota']],'modelo-cq.csv'))
     const input=cqField(fields,'arquivo','Arquivo CSV','file')
     input.accept='.csv,text/csv'
     const check=cqAdd(fields,'div','','ia-previa')
@@ -885,7 +898,7 @@ function cqEdit(kind,row) {
         if (index!==seq || !preview.isConnected) return
         imported=cqParse(text,ref)
         cqAdd(preview,'strong',imported.length+' registros para conferir')
-        for (const l of imported) cqAdd(preview,'p',localDate(l.data)+' · '+l.rodada+' · '+(l.observado || cqNumber(l.valor))+' · '+l.nota)
+        for (const l of imported) cqAdd(preview,'p',localDate(l.data)+' · '+l.rodada+' · '+(l.observado || cqNumber(l.valor))+ (l.cvLimite!=null?' · CV limite '+cqNumber(l.cvLimite)+'%':'')+' · '+l.nota)
         check.textContent='Conferindo o lote com a referência…'
         const active=()=>index===seq && check.isConnected && current===cqState && cq('Dialog').open
         try {
@@ -920,6 +933,7 @@ function cqEdit(kind,row) {
     } else {
       if (ref.modo==='texto') cqField(fields,'observado','Resultado observado','text',record?.observado,80)
       else cqField(fields,'valor','Valor medido '+ref.medida,'number',record?.valor)
+      if (ref.exameId && ref.modo==='desvio') cqField(fields,'cvLimite','CV limite (%)','number',record?.cvLimite).min=0
       cqField(fields,'nota','Observação (opcional)','text',record?.nota,240,false)
     }
     if (record) cqField(fields,'motivo','Motivo da alteração','text','',240)
@@ -984,7 +998,7 @@ function cqEdit(kind,row) {
 
 function cqParse(text,ref) {
   const lines=text.replace(/^\uFEFF/,'').trim().split(/\r?\n/)
-  if (lines.shift().trim().toLowerCase()!=='data;rodada;resultado;nota' || !lines.length || lines.length>500)
+  if (lines.shift().trim().toLowerCase()!==(ref.exameId?'data;rodada;resultado;nota;cv_limite;justificativa':'data;rodada;resultado;nota') || !lines.length || lines.length>500)
     throw Error('Confira o cabeçalho do modelo e a quantidade de registros.')
   const seen=new Set(),issues=[]
   const rows=lines.map((line,i)=>{
@@ -992,12 +1006,13 @@ function cqParse(text,ref) {
     const [data,rodada,value='',nota]=parts
     const key=data+'|'+rodada?.toLowerCase()
     const date=new Date(data+'T00:00:00Z')
-    if (parts.length!==4 || !rodada || !value || !Number.isFinite(date.getTime()) ||
+    if (parts.length!==(ref.exameId?6:4) || !rodada || !value || !Number.isFinite(date.getTime()) ||
         date.toISOString().slice(0,10)!==data || seen.has(key)) issues.push('Linha '+(i+2)+(seen.has(key)?' · rodada repetida.':' · confira data, rodada e campos.'))
     seen.add(key)
     if (ref.modo==='texto') return {data,rodada,observado:value,nota}
     if (!/^-?\d+([.,]\d{1,8})?$/.test(value)) issues.push('Linha '+(i+2)+' · número inválido.')
-    return {data,rodada,valor:Number(value.replace(',','.')),nota}
+    if(ref.exameId && !/^\d+([.,]\d{1,8})?$/.test(parts[4]||'')) issues.push('Linha '+(i+2)+' · CV limite inválido.')
+    return {data,rodada,valor:Number(value.replace(',','.')),nota,cvLimite:ref.exameId?Number(parts[4]?.replace(',','.')):undefined,repeticao:parts[5]}
   })
   if (issues.length) throw Error(issues.slice(0,10).join(' ')+(issues.length>10?' Mais '+(issues.length-10)+' problemas.':''))
   return rows
@@ -1017,11 +1032,11 @@ function cqDownload(rows,name) {
 cq('Export').onclick=()=>{
   if (['area','bio','sed'].includes(cqTab)) return cqState.downloadArea()
   const {ref,series}=cqState
-  const head=['Grupo','Lote de reagente','Leitura 1','Leitura 2','Segundo leitor','Área','Referência','Nome','Controle','Lote','Equipamento','Data','Rodada','Resultado','Unidade','Z','Variação (%)','Sinais','Pendência','Pós-calibração','Data pós','CV pós (%)','Situação do pós','Versão','Autor','Observação']
+  const head=['Grupo','Lote de reagente','Leitura 1','Leitura 2','Segundo leitor','Área','Referência','Nome','Controle','Lote','Equipamento','Data','Rodada','Resultado','Unidade','Z','Variação (%)','Sinais','Pendência','Pós-calibração','Data pós','CV pós (%)','Situação do pós','Versão','Autor','Observação','CV limite (%)']
   const rows=series.resultados.map(x=>{
     const a=x.atual
     return [a.grupo,a.loteReagente,a.primeiraLeitura,a.segundaLeitura,a.segundoAutor,cqAreas[ref.area],ref.id,ref.nome,ref.nivel,ref.lote,ref.equipamento,a.data,a.rodada,
-      a.observado||a.valor,ref.medida,x.z,x.variacao,x.sinais.join(', '),x.pendente?'Sim':'Não',a.posValor,a.posData,a.posCv,x.posStatus,a.revisao,a.autor,a.nota]
+      a.observado||a.valor,ref.medida,x.z,x.variacao,x.sinais.join(', '),x.pendente?'Sim':'Não',a.posValor,a.posData,a.posCv,x.posStatus,a.revisao,a.autor,a.nota,a.cvLimite]
   })
   cqDownload([head,...rows],'cq-'+ref.area+'.csv')
 }
@@ -1150,17 +1165,17 @@ function cqAreaReport(current,rows,area) {
         if (a.posData) cqAdd(result,'small',cqPost(a,posStatus))
         const tag=cqAdd(line,'span',sinais.join(' · ') || 'Sem sinal','hx-tag')
         tag.dataset.state=sinais.length?'warning':'success'
-        cqButton(line,'Ver série',()=>{current.selected=r.id; cqSwitch('medicoes')})
+        cqButton(line,'Ver série',()=>{current.selected=r.id; cqSwitch(area==='bioquimica'?'serie':'medicoes')})
       }
     }
   }
   current.downloadArea=()=>{
     const header=['Área','Data','Rodada','Grupo','Procedimento','Controle','Fabricante','Lote','Validade','Equipamento',
-      'Referência','Resultado','Unidade','Sinais','Pós-calibração','Data pós','CV pós (%)','Situação do pós','Lote de reagente','Autor','Revisão','Observação']
+      'Referência','Resultado','Unidade','Sinais','Pós-calibração','Data pós','CV pós (%)','Situação do pós','Lote de reagente','Autor','Revisão','Observação','CV limite (%)']
     const data=selected.map(({atual:a,referencia,sinais,posStatus})=>{
       const r=refs.get(referencia)
       return [cqAreas[area],a.data,a.rodada,a.grupo,r.nome,r.nivel,r.fabricante,r.lote,r.fim,r.equipamento,
-        cqParam(r),a.observado || a.valor,r.medida,sinais.join(', '),a.posValor,a.posData,a.posCv,posStatus,a.loteReagente,a.autor,a.revisao,a.nota]
+        cqParam(r),a.observado || a.valor,r.medida,sinais.join(', '),a.posValor,a.posData,a.posCv,posStatus,a.loteReagente,a.autor,a.revisao,a.nota,a.cvLimite]
     })
     cqDownload([header,...data],'historico-'+area+'.csv')
   }

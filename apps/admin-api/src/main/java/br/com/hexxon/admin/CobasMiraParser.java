@@ -17,7 +17,7 @@ final class CobasMiraParser {
     private CobasMiraParser() {}
 
     record Item(String tipo, String identificador, String exame, BigDecimal valor, String valorTexto,
-                String unidade, String bandeira) {}
+                String unidade, String bandeira, int bloco, boolean intermediario,String posicao) {}
 
     record Resultado(List<Item> itens, int totalBlocos, int ignoradosProEx, int ignoradosErro) {}
 
@@ -57,6 +57,8 @@ final class CobasMiraParser {
 
         var itens = new ArrayList<Item>();
         int blocos = 0;
+        boolean parcial=false;
+        String posicao=null;
         int proEx = 0;
         int erros = 0;
 
@@ -67,17 +69,21 @@ final class CobasMiraParser {
         for (String rawLine : limpo.split("\n")) {
             String linha = rawLine.replace("\u0000", "").replace("\uFEFF", "").strip();
             if (linha.isEmpty()) continue;
+            if (linha.equalsIgnoreCase("INTERIM REPORT")) { parcial=true; continue; }
+            if (linha.startsWith("****") || linha.equalsIgnoreCase(CobasParser.PATIENT)) parcial=false;
             // A posição da impressão (inclusive 03, 10 e 11) não é um código de resultado.
             // Cada novo bloco exige identificação própria, mesmo que chegue incompleto.
             if (linha.equalsIgnoreCase(CobasParser.PATIENT) || linha.equalsIgnoreCase(CobasParser.QUALITY)
                     || linha.startsWith("****") || linha.equalsIgnoreCase("COBAS MIRA")) {
                 amostraAtual = null;
+                posicao=null;
                 ignorarAmostraProEx = false;
                 ignorarAmostraErro = false;
                 continue;
             }
             Matcher paciente = PACIENTE_IMPRESSAO.matcher(linha);
             if (paciente.matches()) {
+                posicao=Character.isDigit(linha.charAt(0))?linha.split("\\s+",2)[0]:null;
                 blocos++;
                 String id = paciente.group(1) == null ? "" : paciente.group(1).strip().replaceAll("\\s+", " ");
                 ignorarAmostraProEx = ehProEx(id);
@@ -124,7 +130,7 @@ final class CobasMiraParser {
                     erros++;
                     continue;
                 }
-                adicionar(itens, amostraAtual, exame, valStr, unidade, flag);
+                adicionar(itens, blocos, parcial, posicao, amostraAtual, exame, valStr, unidade, flag);
                 continue;
             }
 
@@ -158,7 +164,7 @@ final class CobasMiraParser {
                         erros++;
                         continue;
                     }
-                    adicionar(itens, id, exame, col2, col3, col4);
+                    adicionar(itens, 0, false, null,id, exame, col2, col3, col4);
                     continue;
                 }
             }
@@ -203,7 +209,7 @@ final class CobasMiraParser {
                     erros++;
                     continue;
                 }
-                adicionar(itens, amostraAtual, exame, valStr, unidade, flag);
+                adicionar(itens, blocos, parcial, posicao, amostraAtual, exame, valStr, unidade, flag);
                 continue;
             }
 
@@ -238,7 +244,7 @@ final class CobasMiraParser {
                         erros++;
                         continue;
                     }
-                    adicionar(itens, amostraAtual, exame, valStr, unidade, flag, comparador);
+                    adicionar(itens, blocos, parcial, posicao, amostraAtual, exame, valStr, unidade, flag, comparador);
                     continue;
                 }
             }
@@ -255,12 +261,12 @@ final class CobasMiraParser {
         return new Resultado(List.copyOf(itens), blocos, proEx, erros);
     }
 
-    private static void adicionar(List<Item> itens, String identificador, String exame,
+    private static void adicionar(List<Item> itens, int bloco, boolean parcial, String posicao,String identificador, String exame,
                                   String valorTexto, String unidade, String bandeira) {
-        adicionar(itens, identificador, exame, valorTexto, unidade, bandeira, null);
+        adicionar(itens, bloco, parcial, posicao, identificador, exame, valorTexto, unidade, bandeira, null);
     }
 
-    private static void adicionar(List<Item> itens, String identificador, String exame,
+    private static void adicionar(List<Item> itens, int bloco, boolean parcial, String posicao,String identificador, String exame,
                                   String valorTexto, String unidade, String bandeira, String comparador) {
         String normalizado = valorTexto.replace(',', '.').strip();
         BigDecimal numero = new BigDecimal(normalizado);
@@ -270,7 +276,7 @@ final class CobasMiraParser {
         String fl = bandeira == null ? "" : bandeira.strip();
         if (fl.length() > 32) fl = fl.substring(0, 32);
         String exibicao = comparador == null ? normalizado : comparador + " " + normalizado;
-        itens.add(new Item(tipo, identificador, exame, numero, exibicao, un, fl));
+        itens.add(new Item(tipo, identificador, exame, numero, exibicao, un, fl, bloco, parcial,posicao));
     }
 
     private static boolean ehProEx(String texto) {

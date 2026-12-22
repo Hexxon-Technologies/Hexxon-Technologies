@@ -65,3 +65,5 @@ GRANT SELECT,INSERT,UPDATE ON labs.interface_estacao,labs.interface_mapa,labs.in
 GRANT SELECT,INSERT ON labs.interface_medicao,labs.interface_decisao TO hx_cadastro;
 GRANT SELECT, INSERT, UPDATE ON labs.interfaceamento_maquina, labs.interfaceamento_lote, labs.interfaceamento_resultado TO hx_cadastro;
 GRANT SELECT, INSERT ON labs.interfaceamento_txt TO hx_cadastro;
+GRANT SELECT, INSERT ON labs.cq_material,labs.cq_codigo,labs.cq_acao_dia TO hx_cadastro;
+GRANT UPDATE (fim) ON labs.cq_referencia,labs.cq_material,labs.cq_codigo TO hx_cadastro;

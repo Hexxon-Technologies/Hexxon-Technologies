@@ -559,7 +559,7 @@ class Relatorios {
         p.setSpacingBefore(6);
         doc.add(p);
         var t=tabela(marca,new float[]{11,17,11,13,6,11,12,8,11},
-            "Área","Exame / Controle","Nível","Lote / Equipamento","N","Alvo / DP","Média / DP","CV%","Conformidade");
+            "Área","Exame","Material / nível","Lote / Equipamento","N","Alvo / DP","Média / DP","CV%","Conformidade");
         if (porRef.isEmpty()) linha(t,bg,"Nenhuma referência com medições neste recorte.","","","","","","","","");
         for (var grupo:porRef.values()) {
             var ref=grupo.getFirst();
@@ -590,11 +590,11 @@ class Relatorios {
                          boolean somenteAlertas,String filtroArea,String filtroEquip)
             throws DocumentException {
         record Row(String area,String nome,String nivel,LocalDate data,String rodada,BigDecimal valor,String observado,
-                   String sinais,LocalDate posData,BigDecimal posValor,String loteReagente,String autor) {}
+                   String sinais,LocalDate posData,BigDecimal posValor,String loteReagente,String autor,BigDecimal cvLimite) {}
         var rows=db.sql("""
             SELECT r.area,r.nome,r.nivel,l.data,l.rodada,l.valor,l.observado,
                    coalesce(l.sinais_gravados,'') AS sinais,l.pos_data,l.pos_valor,
-                   coalesce(rg.codigo,'') AS lote_reagente,p.identidade AS autor
+                   coalesce(rg.codigo,'') AS lote_reagente,p.identidade AS autor,coalesce(l.cv_limite,r.limite) cv_limite
             FROM (
                 SELECT DISTINCT ON (id) * FROM labs.cq_leitura ORDER BY id,revisao DESC
             ) l
@@ -615,10 +615,11 @@ class Relatorios {
         p.setSpacingBefore(6);
         doc.add(p);
         var t=tabela(marca,new float[]{10,16,10,9,10,12,13,10,10},
-            "Área","Exame / Controle","Nível","Data","Rodada","Resultado","Sinais / Pós-CQ","Lote reagente","Responsável");
+            "Área","Exame","Material / nível","Data","Rodada","Resultado","Sinais / Pós-CQ","Lote reagente","Responsável");
         if (rows.isEmpty()) linha(t,bg,"Nenhum registro de CQ no período selecionado.","","","","","","","","");
         for (var r:rows) {
             String res=r.observado()!=null ? r.observado() : num(r.valor(),"");
+            if (r.cvLimite()!=null) res+="\nCV limite "+num(r.cvLimite(),"")+"%";
             String pos=r.posData()!=null ? "Pós "+num(r.posValor(),"")+" ("+DATA.format(r.posData())+")" : "";
             String sig=(r.sinais().isEmpty()?"Sem sinal":r.sinais())+(pos.isEmpty()?"":" · "+pos);
             linha(t,bg,r.area(),r.nome(),r.nivel(),DATA.format(r.data()),r.rodada(),res,sig,r.loteReagente(),r.autor());

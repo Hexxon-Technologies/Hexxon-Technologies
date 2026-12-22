@@ -71,7 +71,7 @@ class CatalogoCQ {
             "O nome e a unidade de medida devem corresponder ao exame selecionado.");
         var conflito=db.sql("""
             SELECT fim FROM labs.cq_referencia
-            WHERE exame_id=? AND labs.cq_chave(nivel)=labs.cq_chave(?) AND inicio<=? AND fim>=?
+            WHERE material_id IS NULL AND exame_id=? AND labs.cq_chave(nivel)=labs.cq_chave(?) AND inicio<=? AND fim>=?
             ORDER BY fim DESC LIMIT 1
             """).params(exame.id(),p.nivel(),p.fim(),p.inicio()).query(LocalDate.class).optional();
         if (conflito.isPresent()) throw new Falha(CONFLICT,

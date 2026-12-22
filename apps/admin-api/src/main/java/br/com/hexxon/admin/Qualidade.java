@@ -35,15 +35,19 @@ class Qualidade {
         String esperado,BigDecimal limite,String fabricante,LocalDate inicio,LocalDate fim,UUID exameId) {}
     record Referencia(UUID id,String area,String nome,String lote,String nivel,String equipamento,String medida,
         String modo,BigDecimal alvo,BigDecimal dp,BigDecimal minimo,BigDecimal maximo,BigDecimal percentual,
-        String esperado,BigDecimal limite,String fabricante,LocalDate inicio,LocalDate fim,String autor,OffsetDateTime criadaEm,UUID conjunto,Integer ordem,UUID exameId,boolean ativo,boolean conflito) {}
-    record Entrada(LocalDate data,String rodada,BigDecimal valor,String observado,String nota) {}
+        String esperado,BigDecimal limite,String fabricante,LocalDate inicio,LocalDate fim,String autor,OffsetDateTime criadaEm,UUID conjunto,Integer ordem,UUID exameId,boolean ativo,boolean conflito,UUID materialId) {}
+    record Entrada(LocalDate data,String rodada,BigDecimal valor,String observado,String nota,BigDecimal cvLimite,String repeticao,UUID origemCaso) {
+        Entrada(LocalDate data,String rodada,BigDecimal valor,String observado,String nota) {
+            this(data,rodada,valor,observado,nota,null,null,null);
+        }
+    }
     record Lote(UUID referencia,List<Entrada> linhas,String arquivo,UUID reagente) {}
     record Alteracao(UUID referencia,UUID id,int revisao,String motivo,BigDecimal valor,String observado,
-        String nota,LocalDate posData,BigDecimal posValor) {}
+        String nota,LocalDate posData,BigDecimal posValor,BigDecimal cvLimite) {}
     record Registro(UUID referencia,UUID id,int revisao,LocalDate data,String rodada,BigDecimal valor,String observado,
         String nota,String motivo,LocalDate posData,BigDecimal posValor,String autor,OffsetDateTime instante,
         UUID grupo,UUID reagenteId,String loteReagente,BigDecimal primeiraLeitura,BigDecimal segundaLeitura,String segundoAutor,
-        String sinaisGravados,Double posCv,boolean anulada,UUID importacaoId) {}
+        String sinaisGravados,Double posCv,boolean anulada,UUID importacaoId,BigDecimal cvLimite,String repeticao,UUID origemCaso) {}
     record Resultado(Registro atual,List<Registro> historico,Double z,Double variacao,boolean pendente,String situacao,List<String> sinais,
         String status,String posStatus) {}
     record Anulacao(UUID referencia,UUID id,int revisao,String motivo,boolean confirmar) {}
@@ -95,8 +99,8 @@ class Qualidade {
                    r.percentual,r.esperado,r.limite,r.fabricante,r.inicio,r.fim,p.identidade autor,r.criada_em,r.conjunto,r.ordem,
                    r.exame_id,coalesce(e.ativo,true) ativo,EXISTS (
                        SELECT FROM labs.cq_referencia outra WHERE outra.exame_id=r.exame_id AND outra.id<>r.id
-                       AND labs.cq_chave(outra.nivel)=labs.cq_chave(r.nivel) AND outra.inicio<=r.fim AND outra.fim>=r.inicio
-                   ) conflito
+                       AND outra.material_id IS NULL AND r.material_id IS NULL AND labs.cq_chave(outra.nivel)=labs.cq_chave(r.nivel) AND outra.inicio<=r.fim AND outra.fim>=r.inicio
+                   ) conflito,r.material_id
             FROM labs.cq_referencia r JOIN admin.vinculo v ON v.id=r.vinculo_id JOIN admin.pessoa p ON p.id=v.pessoa_id
             LEFT JOIN labs.cq_exame e ON e.id=r.exame_id
             WHERE r.organizacao_id=? AND r.unidade_id=? ORDER BY r.inicio DESC,r.criada_em DESC,r.conjunto,r.ordem,r.id
@@ -108,6 +112,7 @@ class Qualidade {
     public Map<String,UUID> criar(@AuthenticationPrincipal PortalCliente.Conta conta,@PathVariable UUID vinculo,
                                  @RequestParam UUID unidade,@RequestBody Parametro p) {
         var c=rotinas.qualidade(conta,vinculo,unidade,"registrar_cq");
+        exigir(!"bioquimica".equals(p.area()),"Use Materiais e referências para associar o exame ao material.");
         return Map.of("id",inserirReferencia(c.organizacaoId(),unidade,vinculo,p,null,null));
     }
 
@@ -283,14 +288,73 @@ class Qualidade {
 
     private void gravar(UUID vinculo,Referencia ref,UUID id,Registro antes,Entrada linha,String motivo,
                         LocalDate posData,BigDecimal posValor,ContextoRodada contexto) {
+        var limite=linha.cvLimite()!=null?linha.cvLimite():antes!=null?antes.cvLimite():null;
+        exigir(linha.cvLimite()==null || "bioquimica".equals(ref.area()),"O limite individual se aplica à Bioquímica.");
+        if (linha.cvLimite()!=null) exigir(numero(limite) && limite.signum()>=0,"CV limite inválido.");
+        if ("bioquimica".equals(ref.area()) && "desvio".equals(ref.modo())) {
+            exigir(limite!=null || antes!=null && ref.materialId()==null,"Informe o CV limite da medição.");
+            if (antes==null) {
+                exigir(!db.sql("""
+                    SELECT id FROM labs.cq_referencia WHERE id=? AND inicio<=? AND (fim IS NULL OR fim>=?) FOR SHARE
+                    """).params(ref.id(),linha.data(),linha.data()).query(UUID.class).list().isEmpty(),"Atualize a vigência da referência.");
+                boolean repetida=db.sql("""
+                    SELECT EXISTS(SELECT FROM labs.cq_leitura l JOIN labs.cq_referencia r ON r.id=l.referencia
+                       WHERE (r.material_id=? OR r.id=?) AND r.exame_id=? AND l.data=? AND NOT l.anulada
+                       AND NOT EXISTS(SELECT FROM labs.cq_leitura x WHERE x.id=l.id AND x.revisao>l.revisao))
+                    """).params(ref.materialId(),ref.id(),ref.exameId(),linha.data()).query(Boolean.class).single();
+                exigir(!repetida || !texto(linha.repeticao(),240,false).isBlank(),"Já existe medição nesta data. Justifique a nova dosagem.");
+                if (linha.origemCaso()!=null) exigir(db.sql("""
+                    SELECT EXISTS(SELECT FROM labs.cq_leitura WHERE referencia=? AND id=? AND data<=?)
+                    """).params(ref.id(),linha.origemCaso(),linha.data()).query(Boolean.class).single(),"Origem da dosagem inválida.");
+            }
+        }
         var sinais=avaliar(ref,id,linha,antes);
         db.sql("""
             INSERT INTO labs.cq_leitura(id,revisao,referencia,data,rodada,valor,observado,nota,motivo,pos_data,pos_valor,vinculo_id,
-                grupo,reagente_id,primeira_leitura,segunda_leitura,segundo_autor,sinais_gravados,importacao_id)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                grupo,reagente_id,primeira_leitura,segunda_leitura,segundo_autor,sinais_gravados,importacao_id,cv_limite,repeticao,origem_caso)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             """).params(id,antes==null?1:antes.revisao()+1,ref.id(),linha.data(),texto(linha.rodada(),48,true),linha.valor(),
                 linha.valor()==null?texto(linha.observado(),80,true):null,texto(linha.nota(),240,false),motivo,posData,posValor,vinculo,
-                contexto.grupo(),contexto.reagente(),contexto.primeira(),contexto.segunda(),contexto.segundoAutor(),sinais,contexto.importacao()).update();
+                contexto.grupo(),contexto.reagente(),contexto.primeira(),contexto.segunda(),contexto.segundoAutor(),sinais,contexto.importacao(),limite,
+                antes==null?texto(linha.repeticao(),240,false):antes.repeticao(),antes==null?linha.origemCaso():antes.origemCaso()).update();
+        if(ref.materialId()!=null && (antes==null || antes.valor().compareTo(linha.valor())!=0))
+            reavaliarSeguintes(vinculo,id,ref.id());
+    }
+
+    // A maior janela do motor atual tem dez pontos. A ordem usa a revisão original,
+    // inclusive quando a correção ou inclusão retroativa chega muito depois da leitura.
+    private void reavaliarSeguintes(UUID vinculo,UUID origem,UUID referencia) {
+        record Ponto(UUID id,int revisao,double z,String sinais,boolean seguinte) {}
+        var janela=db.sql("""
+            WITH pontos AS (
+                SELECT raiz.id,atual.revisao,(atual.valor::float8-r.alvo::float8)/r.dp::float8 z,
+                       atual.sinais_gravados sinais,raiz.data,raiz.instante,
+                       (raiz.data,raiz.instante,raiz.id)>(base.data,base.instante,base.id) seguinte
+                FROM labs.cq_leitura raiz JOIN labs.cq_referencia r ON r.id=raiz.referencia
+                JOIN labs.cq_leitura base ON base.id=? AND base.revisao=1
+                CROSS JOIN LATERAL (SELECT * FROM labs.cq_leitura a WHERE a.id=raiz.id ORDER BY revisao DESC LIMIT 1) atual
+                WHERE raiz.referencia=? AND raiz.revisao=1 AND r.material_id IS NOT NULL AND NOT atual.anulada
+            )
+            SELECT id,revisao,z,sinais,seguinte FROM (
+                (SELECT * FROM pontos WHERE NOT seguinte ORDER BY data DESC,instante DESC,id DESC LIMIT 9)
+                UNION ALL (SELECT * FROM pontos WHERE seguinte ORDER BY data,instante,id LIMIT 9)
+            ) janela ORDER BY data,instante,id
+            """).params(origem,referencia).query(Ponto.class).list();
+        var valores=new ArrayList<Double>();
+        for(var ponto:janela) {
+            valores.add(ponto.z());
+            if(!ponto.seguinte()) continue;
+            String novos=String.join(",",sinais(valores));
+            if(novos.equals(ponto.sinais())) continue;
+            db.sql("""
+                INSERT INTO labs.cq_leitura(id,revisao,referencia,data,rodada,valor,observado,nota,motivo,pos_data,
+                    pos_valor,vinculo_id,grupo,reagente_id,primeira_leitura,segunda_leitura,segundo_autor,
+                    sinais_gravados,importacao_id,cv_limite,repeticao,origem_caso)
+                SELECT id,revisao+1,referencia,data,rodada,valor,observado,nota,?,pos_data,pos_valor,?,
+                    grupo,reagente_id,primeira_leitura,segunda_leitura,segundo_autor,?,importacao_id,cv_limite,repeticao,origem_caso
+                FROM labs.cq_leitura WHERE id=? AND revisao=?
+                """).params("Sinais reavaliados após alteração da série · "+origem,vinculo,novos,ponto.id(),ponto.revisao()).update();
+        }
     }
 
     record ItemRodada(UUID referencia,BigDecimal valor,String observado,BigDecimal segunda) {}
@@ -380,7 +444,7 @@ class Qualidade {
                 exigir(loteControle==null || loteControle.equals(r.lote()),"Use um lote por rodada de Coagulação.");
                 loteControle=r.lote();
             }
-            exigir(!d.data().isBefore(r.inicio()) && !d.data().isAfter(r.fim()),"Confira a vigência das referências.");
+            exigir(!d.data().isBefore(r.inicio()) && (r.fim()==null || !d.data().isAfter(r.fim())),"Confira a vigência das referências.");
             BigDecimal valor=item.valor();
             String outro=null;
             if (item.segunda()!=null) {
@@ -450,7 +514,7 @@ class Qualidade {
     }
 
     static void conferirLinha(Referencia r,Entrada l) {
-        exigir(l!=null && dataValida(l.data()) && !l.data().isBefore(r.inicio()) && !l.data().isAfter(r.fim())
+        exigir(l!=null && dataValida(l.data()) && !l.data().isBefore(r.inicio()) && (r.fim()==null || !l.data().isAfter(r.fim()))
             && !l.data().isAfter(LocalDate.now()),"A data deve pertencer à vigência e não pode ser futura.");
         validar(r,l.valor(),l.observado());
         texto(l.rodada(),48,true);
@@ -460,7 +524,7 @@ class Qualidade {
     private static final String LEITURAS="""
         SELECT l.referencia,l.id,l.revisao,l.data,l.rodada,l.valor,l.observado,l.nota,l.motivo,l.pos_data,l.pos_valor,
                p.identidade autor,l.instante,l.grupo,l.reagente_id,rg.codigo lote_reagente,l.primeira_leitura,l.segunda_leitura,l.segundo_autor,
-               l.sinais_gravados,l.anulada,l.importacao_id,CASE WHEN l.pos_valor IS NULL THEN NULL WHEN base.alvo=0 THEN 0.0
+               l.sinais_gravados,l.anulada,l.importacao_id,coalesce(l.cv_limite,base.limite) cv_limite,l.repeticao,l.origem_caso,CASE WHEN l.pos_valor IS NULL THEN NULL WHEN base.alvo=0 THEN 0.0
                  ELSE abs(l.pos_valor::float8-base.alvo::float8)/abs(base.alvo::float8)*100 END pos_cv
         FROM labs.cq_leitura l JOIN labs.cq_referencia base ON base.id=l.referencia
         LEFT JOIN labs.registro rg ON rg.id=l.reagente_id AND rg.rotina='reagentes'
@@ -474,8 +538,8 @@ class Qualidade {
         return alvo==0?0:Math.abs(valor.doubleValue()-alvo)/Math.abs(alvo)*100;
     }
     private static boolean pendente(Referencia r,Registro registro) {
-        return r.modo().equals("desvio") && r.limite()!=null && registro.posData()==null
-            && variacao(r,registro.valor())>r.limite().doubleValue();
+        return r.modo().equals("desvio") && registro.cvLimite()!=null && registro.posData()==null
+            && variacao(r,registro.valor())>registro.cvLimite().doubleValue();
     }
 
     private Registro vigente(Referencia r,UUID empresa,UUID unidade,UUID id,int revisao) {
@@ -498,6 +562,7 @@ class Qualidade {
         var antes=vigente(r,c.organizacaoId(),unidade,d.id(),d.revisao());
         exigir(antes.grupo()==null,"Uma rodada conjunta não admite anulação parcial.");
         gravarAnulacao(vinculo,antes,motivo);
+        if(r.materialId()!=null) reavaliarSeguintes(vinculo,antes.id(),r.id());
         return Map.of("revisao",d.revisao()+1);
     }
 
@@ -545,6 +610,7 @@ class Qualidade {
                 || !new HashSet<>(esperados).equals(new HashSet<>(d.itens())))
             throw new Falha(CONFLICT,"A rodada mudou ou já foi anulada. Abra a rodada novamente.");
         for (var item:atuais) gravarAnulacao(vinculo,item,motivo);
+        for (var item:atuais) reavaliarSeguintes(vinculo,item.id(),item.referencia());
         return Map.of("anuladas",atuais.size());
     }
 
@@ -552,9 +618,9 @@ class Qualidade {
         db.sql("""
             INSERT INTO labs.cq_leitura(id,revisao,referencia,data,rodada,valor,observado,nota,motivo,pos_data,
                 pos_valor,vinculo_id,grupo,reagente_id,primeira_leitura,segunda_leitura,segundo_autor,
-                sinais_gravados,importacao_id,anulada,instante)
+                sinais_gravados,importacao_id,anulada,instante,cv_limite,repeticao,origem_caso)
             SELECT id,revisao+1,referencia,data,rodada,valor,observado,nota,?,pos_data,
-                pos_valor,?,grupo,reagente_id,primeira_leitura,segunda_leitura,segundo_autor,sinais_gravados,importacao_id,true,transaction_timestamp()
+                pos_valor,?,grupo,reagente_id,primeira_leitura,segunda_leitura,segundo_autor,sinais_gravados,importacao_id,true,transaction_timestamp(),cv_limite,repeticao,origem_caso
             FROM labs.cq_leitura WHERE id=? AND revisao=? AND referencia=?
             """).params(motivo,vinculo,registro.id(),registro.revisao(),registro.referencia()).update();
     }
@@ -573,7 +639,7 @@ class Qualidade {
             && d.valor()==null && d.observado()==null,"Confira a data e o valor pós-calibração.");
         else validar(r,d.valor(),d.observado());
         var linha=new Entrada(antes.data(),antes.rodada(),pos?antes.valor():d.valor(),
-            pos?antes.observado():d.observado(),pos?antes.nota():d.nota());
+            pos?antes.observado():d.observado(),pos?antes.nota():d.nota(),pos?antes.cvLimite():d.cvLimite(),null,null);
         boolean manter=antes.posData()!=null && antes.valor().compareTo(linha.valor())==0;
         gravar(vinculo,r,antes.id(),antes,linha,texto(d.motivo(),240,true),
             pos?d.posData():manter?antes.posData():null,pos?d.posValor():manter?antes.posValor():null,
@@ -687,7 +753,7 @@ class Qualidade {
             boolean alerta=sinais.equals(List.of("1-2s"));
             String status=sinais.isEmpty()?"Sem sinal":alerta?"Alerta":"Com sinal";
             String decisao=z==null?null:sinais.isEmpty()?"APROVADO":alerta?"ALERTA":"REPROVADO";
-            String pos=l.posCv()==null?null:l.posCv()<=r.limite().doubleValue()?"APROVADO":"REPROVADO";
+            String pos=l.posCv()==null || l.cvLimite()==null?null:l.posCv()<=l.cvLimite().doubleValue()?"APROVADO":"REPROVADO";
             linhas.add(new Resultado(l,versoes,z,variacao,pendente(r,l),status,sinais,decisao,pos));
         }
         double media=valores.stream().mapToDouble(Double::doubleValue).average().orElse(0);

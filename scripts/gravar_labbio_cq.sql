@@ -306,9 +306,12 @@ WHERE (l.original->>'value') IS NOT NULL AND (l.original->>'date') IS NOT NULL
                   WHERE (x.organizacao_id,x.unidade_id,x.origem_id)=(d.org,d.unidade,l.id));
 
 INSERT INTO labs.cq_leitura(id,revisao,referencia,data,rodada,valor,observado,nota,motivo,
-    pos_data,pos_valor,sinais_gravados,vinculo_id,instante,anulada)
+    pos_data,pos_valor,sinais_gravados,vinculo_id,instante,anulada,cv_limite)
 SELECT leitura_id, 1, referencia_id, data, rodada, valor, NULL, nota, '',
-       pos_data, pos_valor, sinais_gravados, autor, instante, false
+       pos_data, pos_valor, sinais_gravados, autor, instante, false,
+       CASE WHEN (original->>'cv_limit') ~ '^[0-9]{1,10}([.][0-9]{1,8})?$'
+              AND EXISTS(SELECT FROM labs.cq_referencia r WHERE r.id=novas_leituras.referencia_id AND r.area='bioquimica')
+            THEN (original->>'cv_limit')::numeric END
 FROM novas_leituras;
 
 INSERT INTO labs.cq_leitura_labbio(organizacao_id,unidade_id,origem_id,leitura_id,corte,importado_por,original)
